@@ -1,0 +1,20 @@
+# قاعدة البيانات والنسخ الاحتياطية المالية
+data/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+
+# ملفات كشوفات الحساب المصدرة
+*.csv
+*.pdf
+
+# ملفات المفاتيح السرية المستقبلية
+.env
+secrets.json
+config_local.py
+
+# ملفات بايثون المؤقتة
+__pycache__/
+*.pyc
+*.pyoout

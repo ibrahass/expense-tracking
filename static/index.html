@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>مصارفي اليومية — تتبع الدخل والمصاريف</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="3"></rect>
+            <path d="M2 10h20"></path>
+            <circle cx="16.5" cy="14.5" r="1.3" fill="currentColor"></circle>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">مصارفي اليومية</h1>
+          <p class="brand-sub">محلي 100% · بدون إنترنت · MAD</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="التنقل الرئيسي">
+        <button type="button" class="nav-tab is-active" data-tab="dashboard">لوحة الملخص</button>
+        <button type="button" class="nav-tab" data-tab="ledger">السجل والعمليات</button>
+        <button type="button" class="nav-tab" data-tab="manage">الحسابات والتصنيفات</button>
+        <button type="button" class="nav-tab" data-tab="settings">الإعدادات والنسخ</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" id="btn-new-tx-global" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span>عملية جديدة</span>
+        </button>
+        <button type="button" id="btn-theme-toggle" class="btn btn-icon" title="تبديل الوضع الليلي والنهاري" aria-label="تبديل الوضع الليلي والنهاري">
+          <svg id="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="icon-sun" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ========== تبويب لوحة الملخص ========== -->
+    <section id="tab-dashboard" class="tab-panel is-active" aria-label="لوحة الملخص">
+      <div class="section-heading">
+        <div>
+          <h2>لوحة الملخص</h2>
+          <p id="dashboard-date-label" class="muted">جارٍ تحميل البيانات...</p>
+        </div>
+        <div class="quick-actions-inline">
+          <button type="button" id="btn-dash-backup" class="btn btn-secondary">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+              <path d="M17 21v-8H7v8M7 3v5h8"></path>
+            </svg>
+            <span>نسخة احتياطية الآن</span>
+          </button>
+          <button type="button" id="btn-dash-csv" class="btn btn-secondary">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>تصدير CSV</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- البطاقات الأربع الرئيسية -->
+      <div class="kpi-grid">
+        <article class="card kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">ملخص اليوم</span>
+            <span id="kpi-today-count" class="badge badge-neutral">0 عملية</span>
+          </div>
+          <div class="kpi-dual">
+            <div>
+              <span class="mini-label">مصاريف اليوم</span>
+              <div id="kpi-today-expense" class="kpi-value text-expense">0.00 د.م</div>
+            </div>
+            <div>
+              <span class="mini-label">مداخيل اليوم</span>
+              <div id="kpi-today-income" class="kpi-subvalue text-income">0.00 د.م</div>
+            </div>
+          </div>
+          <div class="kpi-foot">
+            <span>الصافي اليوم:</span>
+            <strong id="kpi-today-net" class="num">0.00 د.م</strong>
+          </div>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">الأسبوع الحالي (الاثنين – الأحد)</span>
+            <span id="kpi-week-badge" class="badge badge-ok">ضمن الميزانية</span>
+          </div>
+          <div class="kpi-row-main">
+            <div id="kpi-week-expense" class="kpi-value">0.00 د.م</div>
+            <span id="kpi-week-budget-label" class="muted small">من 700.00 د.م</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="week-progress-track">
+            <div id="week-progress-fill" class="progress-fill is-ok"></div>
+          </div>
+          <div class="kpi-foot">
+            <span id="kpi-week-remaining">المتبقي: 700.00 د.م</span>
+            <button type="button" id="btn-quick-budget" class="link-btn">تعديل السقف</button>
+          </div>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">ملخص الشهر الحالي</span>
+            <span id="kpi-savings-rate" class="badge badge-neutral">الادخار: —</span>
+          </div>
+          <div class="kpi-month-grid">
+            <div>
+              <span class="mini-label">الدخل</span>
+              <div id="kpi-month-income" class="kpi-subvalue text-income">0.00 د.م</div>
+            </div>
+            <div>
+              <span class="mini-label">المصاريف</span>
+              <div id="kpi-month-expense" class="kpi-subvalue text-expense">0.00 د.م</div>
+            </div>
+          </div>
+          <div class="kpi-foot">
+            <span>الصافي (الدخل − المصاريف):</span>
+            <strong id="kpi-month-net" class="num">0.00 د.م</strong>
+          </div>
+        </article>
+
+        <article class="card kpi-card kpi-silent-card">
+          <div class="kpi-head">
+            <span class="kpi-label">النزيف الصامت هذا الشهر</span>
+            <span id="kpi-silent-pct" class="badge badge-silent">0.0%</span>
+          </div>
+          <div id="kpi-silent-amount" class="kpi-value text-silent">0.00 د.م</div>
+          <div class="progress-track progress-track-silent">
+            <div id="silent-progress-fill" class="progress-fill is-silent"></div>
+          </div>
+          <div class="kpi-foot">
+            <span id="kpi-silent-hint" class="muted small">لا توجد مصاريف نزيف صامت مسجلة</span>
+          </div>
+        </article>
+      </div>
+
+      <!-- ملخص الأرصدة والحسابات -->
+      <section class="card accounts-section" aria-label="أرصدة الحسابات">
+        <div class="accounts-top">
+          <div>
+            <h3>الحسابات والأرصدة</h3>
+            <p class="muted small">اضغط على أي حساب لعرض عملياته في السجل</p>
+          </div>
+          <div class="balance-summary-pills">
+            <div class="balance-pill pill-spending">
+              <span class="pill-label">المال المتاح للصرف</span>
+              <strong id="total-available" class="pill-value num">0.00 د.م</strong>
+            </div>
+            <div class="balance-pill pill-savings">
+              <span class="pill-label">الادخار المعزول</span>
+              <strong id="total-savings" class="pill-value num">0.00 د.م</strong>
+            </div>
+            <div class="balance-pill pill-net">
+              <span class="pill-label">الصافي الكلي</span>
+              <strong id="total-net" class="pill-value num">0.00 د.م</strong>
+            </div>
+          </div>
+        </div>
+        <div id="dashboard-accounts-grid" class="accounts-grid"></div>
+      </section>
+
+      <!-- الرسوم البيانية المحلية (SVG) -->
+      <div class="charts-grid">
+        <article class="card chart-card">
+          <div class="chart-head">
+            <div>
+              <h3>توزيع المصاريف</h3>
+              <p class="muted small">حسب المجموعة والتصنيف</p>
+            </div>
+            <div class="period-pills" role="group" aria-label="فترة رسم توزيع المصاريف">
+              <button type="button" class="pill-btn is-active" data-chart-period="month">هذا الشهر</button>
+              <button type="button" class="pill-btn" data-chart-period="week">الأسبوع</button>
+              <button type="button" class="pill-btn" data-chart-period="30d">30 يومًا</button>
+              <button type="button" class="pill-btn" data-chart-period="all">الكل</button>
+            </div>
+          </div>
+          <div class="donut-layout">
+            <div class="donut-wrap">
+              <svg id="svg-donut" viewBox="0 0 220 220" width="210" height="210" role="img" aria-label="مخطط دائري لتوزيع المصاريف"></svg>
+              <div id="donut-center" class="donut-center">
+                <span class="mini-label">الإجمالي</span>
+                <strong id="donut-total" class="num">0.00</strong>
+                <span class="mini-label">د.م</span>
+              </div>
+            </div>
+            <div id="group-legend" class="group-legend"></div>
+          </div>
+          <div class="category-bars-wrap">
+            <h4 class="subhead">تفصيل التصنيفات</h4>
+            <div id="category-breakdown-list" class="category-bars"></div>
+          </div>
+        </article>
+
+        <article class="card chart-card">
+          <div class="chart-head">
+            <div>
+              <h3>المصاريف اليومية (آخر 14 يومًا)</h3>
+              <p id="daily-pace-label" class="muted small">الخط المتقطع يمثل المعدل اليومي للسقف الأسبوعي</p>
+            </div>
+            <div class="legend-inline">
+              <span class="legend-item"><i class="dot dot-regular"></i>مصاريف أخرى</span>
+              <span class="legend-item"><i class="dot dot-silent"></i>نزيف صامت</span>
+            </div>
+          </div>
+          <div class="bar-chart-wrap">
+            <svg id="svg-daily-bars" viewBox="0 0 560 265" class="daily-svg" role="img" aria-label="مخطط أعمدة للمصاريف اليومية خلال آخر 14 يومًا"></svg>
+            <div id="bar-tooltip" class="chart-tooltip hidden" role="status"></div>
+          </div>
+          <div id="daily-chart-summary" class="chart-footer-stats"></div>
+        </article>
+      </div>
+
+      <!-- أحدث العمليات -->
+      <article class="card">
+        <div class="card-head-row">
+          <h3>أحدث العمليات</h3>
+          <button type="button" id="btn-view-all-tx" class="link-btn">عرض السجل الكامل ←</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>التاريخ</th>
+                <th>النوع</th>
+                <th>التصنيف</th>
+                <th>الحساب</th>
+                <th>ملاحظة</th>
+                <th>المبلغ</th>
+              </tr>
+            </thead>
+            <tbody id="recent-tx-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- ========== تبويب السجل والعمليات ========== -->
+    <section id="tab-ledger" class="tab-panel" aria-label="السجل والعمليات">
+      <div class="section-heading">
+        <div>
+          <h2>السجل والعمليات</h2>
+          <p class="muted">ابحث وفلتر وعدّل أو احذف أي عملية بكل سهولة</p>
+        </div>
+        <div class="quick-actions-inline">
+          <button type="button" id="btn-ledger-backup" class="btn btn-secondary">نسخة احتياطية الآن</button>
+          <button type="button" id="btn-ledger-csv" class="btn btn-secondary">تصدير CSV</button>
+          <button type="button" id="btn-ledger-new-tx" class="btn btn-primary">+ عملية جديدة</button>
+        </div>
+      </div>
+
+      <article class="card filter-card">
+        <div class="filters-grid">
+          <div class="field field-search">
+            <label for="filter-search">بحث نصي</label>
+            <input type="search" id="filter-search" placeholder="ابحث في الملاحظة، التصنيف، الحساب أو التاريخ..." autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="filter-period">الفترة</label>
+            <select id="filter-period">
+              <option value="all">كل الوقت</option>
+              <option value="today">اليوم</option>
+              <option value="week">هذا الأسبوع (الاثنين – الأحد)</option>
+              <option value="month" selected>هذا الشهر</option>
+              <option value="custom">فترة مخصصة</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-type">النوع</label>
+            <select id="filter-type">
+              <option value="">كل الأنواع</option>
+              <option value="income">دخل</option>
+              <option value="expense">مصروف</option>
+              <option value="transfer">تحويل داخلي</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-account">الحساب</label>
+            <select id="filter-account">
+              <option value="">كل الحسابات</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-group">مجموعة التصنيف</label>
+            <select id="filter-group">
+              <option value="">كل المجموعات</option>
+              <option value="income">مداخيل</option>
+              <option value="essential">أساسيات ثابتة</option>
+              <option value="silent_drain">نزيف صامت</option>
+              <option value="investment">استثمار وتعلم</option>
+              <option value="transfer">تحويل داخلي</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="custom-dates-row" class="custom-dates-row hidden">
+          <div class="field">
+            <label for="filter-date-from">من تاريخ</label>
+            <input type="date" id="filter-date-from">
+          </div>
+          <div class="field">
+            <label for="filter-date-to">إلى تاريخ</label>
+            <input type="date" id="filter-date-to">
+          </div>
+        </div>
+
+        <div class="filter-summary-bar">
+          <div class="filter-stats">
+            <span>النتائج: <strong id="ledger-count" class="num">0</strong></span>
+            <span>الدخل: <strong id="ledger-sum-income" class="num text-income">0.00 د.م</strong></span>
+            <span>المصاريف: <strong id="ledger-sum-expense" class="num text-expense">0.00 د.م</strong></span>
+            <span>تحويلات داخلية: <strong id="ledger-sum-transfer" class="num text-transfer">0.00 د.م</strong></span>
+          </div>
+          <button type="button" id="btn-reset-filters" class="link-btn">إعادة ضبط الفلاتر</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>التاريخ</th>
+                <th>النوع</th>
+                <th>التصنيف / المجموعة</th>
+                <th>الحساب</th>
+                <th>ملاحظة</th>
+                <th>المبلغ</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- ========== تبويب الحسابات والتصنيفات ========== -->
+    <section id="tab-manage" class="tab-panel" aria-label="الحسابات والتصنيفات">
+      <div class="section-heading">
+        <div>
+          <h2>الحسابات والتصنيفات</h2>
+          <p class="muted">عدّل أو أضف أو احذف الحسابات والتصنيفات بما يناسب روتينك اليومي</p>
+        </div>
+      </div>
+
+      <article class="card manage-block">
+        <div class="card-head-row">
+          <div>
+            <h3>الحسابات</h3>
+            <p class="muted small">حسابات «ادخار معزول» تُعرض منفصلة عن «المال المتاح للصرف»</p>
+          </div>
+          <button type="button" id="btn-add-account" class="btn btn-primary">+ إضافة حساب</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>اسم الحساب</th>
+                <th>النوع</th>
+                <th>الرصيد الافتتاحي</th>
+                <th>الرصيد الحالي</th>
+                <th>العمليات</th>
+                <th>ملاحظة</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="manage-accounts-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card manage-block">
+        <div class="card-head-row">
+          <div>
+            <h3>التصنيفات</h3>
+            <p class="muted small">مقسّمة إلى 4 مجموعات واضحة لتتبع أين يذهب مالك</p>
+          </div>
+          <button type="button" id="btn-add-category" class="btn btn-primary">+ إضافة تصنيف</button>
+        </div>
+        <div id="manage-categories-grid" class="categories-manage-grid"></div>
+      </article>
+    </section>
+
+    <!-- ========== تبويب الإعدادات والنسخ الاحتياطي ========== -->
+    <section id="tab-settings" class="tab-panel" aria-label="الإعدادات والنسخ الاحتياطي">
+      <div class="section-heading">
+        <div>
+          <h2>الإعدادات والنسخ الاحتياطي</h2>
+          <p class="muted">تحكّم في الميزانية الأسبوعية، المظهر، وحماية بياناتك المحلية</p>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <article class="card">
+          <h3>الميزانية الأسبوعية والمظهر</h3>
+          <form id="form-settings" class="stack-form">
+            <div class="field">
+              <label for="input-weekly-budget">سقف المصروف الأسبوعي (د.م — من الاثنين إلى الأحد)</label>
+              <input type="text" id="input-weekly-budget" inputmode="decimal" placeholder="مثال: 700">
+              <small id="settings-daily-pace" class="muted">المعدل اليومي المقترح: 100.00 د.م</small>
+            </div>
+            <div class="field">
+              <label>مظهر الواجهة</label>
+              <div class="theme-choice-row">
+                <button type="button" class="btn btn-secondary" data-set-theme="light">نهاري هادئ</button>
+                <button type="button" class="btn btn-secondary" data-set-theme="dark">ليلي مريح</button>
+              </div>
+            </div>
+            <div id="settings-error" class="form-error hidden" role="alert"></div>
+            <div class="form-actions-inline">
+              <button type="submit" class="btn btn-primary">حفظ الإعدادات</button>
+            </div>
+          </form>
+        </article>
+
+        <article class="card">
+          <h3>النسخ الاحتياطي والتصدير</h3>
+          <p class="muted small">
+            يتم حفظ جميع بياناتك محليًا داخل ملف <code>data/expenses.db</code> بدون أي اتصال بالإنترنت.
+            عند الضغط على «نسخة احتياطية الآن» يتم حفظ نسخة متسقة باسم يحتوي التاريخ والوقت داخل مجلد <code>backups/</code>.
+          </p>
+          <div class="backup-actions">
+            <button type="button" id="btn-settings-backup" class="btn btn-primary">نسخة احتياطية الآن</button>
+            <button type="button" id="btn-settings-csv" class="btn btn-secondary">تصدير كل العمليات (CSV)</button>
+          </div>
+          <div class="backups-list-wrap">
+            <h4 class="subhead">النسخ المحفوظة</h4>
+            <div id="backups-list" class="backups-list"></div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========== نافذة إضافة / تعديل عملية ========== -->
+  <div id="modal-tx" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-tx-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modal-tx-title">إضافة عملية جديدة</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-tx" aria-label="إغلاق">×</button>
+      </div>
+      <form id="form-tx" class="stack-form">
+        <input type="hidden" id="tx-id">
+
+        <div class="type-switcher" role="group" aria-label="نوع العملية">
+          <button type="button" class="type-btn is-active" data-tx-type="expense">مصروف</button>
+          <button type="button" class="type-btn" data-tx-type="income">دخل</button>
+          <button type="button" class="type-btn" data-tx-type="transfer">تحويل داخلي</button>
+        </div>
+
+        <div class="two-col">
+          <div class="field">
+            <label for="tx-amount">المبلغ (د.م)</label>
+            <input type="text" id="tx-amount" inputmode="decimal" placeholder="0.00" required autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="tx-date">التاريخ</label>
+            <input type="date" id="tx-date" required>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="field">
+            <label id="tx-account-label" for="tx-account">الحساب</label>
+            <select id="tx-account" required></select>
+          </div>
+          <div class="field hidden" id="tx-to-account-wrap">
+            <label for="tx-to-account">إلى حساب</label>
+            <select id="tx-to-account"></select>
+          </div>
+          <div class="field" id="tx-category-wrap">
+            <label for="tx-category">التصنيف</label>
+            <select id="tx-category"></select>
+          </div>
+        </div>
+
+        <div id="tx-transfer-note" class="info-callout hidden">
+          التحويل الداخلي ينقل المال بين حساباتك ولا يُحتسب كدخل أو كمصروف في التقارير والميزانية.
+        </div>
+
+        <div class="field">
+          <label for="tx-note">ملاحظة (اختيارية)</label>
+          <input type="text" id="tx-note" maxlength="300" placeholder="مثال: قهوة مع صديق أو فاتورة الإنترنت">
+        </div>
+
+        <div id="tx-error" class="form-error hidden" role="alert"></div>
+
+        <div class="modal-actions">
+          <button type="submit" id="btn-save-tx" class="btn btn-primary">حفظ العملية</button>
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-tx">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========== نافذة إضافة / تعديل حساب ========== -->
+  <div id="modal-account" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-account-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h3 id="modal-account-title">إضافة حساب</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-account" aria-label="إغلاق">×</button>
+      </div>
+      <form id="form-account" class="stack-form">
+        <input type="hidden" id="account-id">
+        <div class="field">
+          <label for="account-name">اسم الحساب</label>
+          <input type="text" id="account-name" maxlength="100" required placeholder="مثال: الحساب البنكي">
+        </div>
+        <div class="two-col">
+          <div class="field">
+            <label for="account-type">نوع الرصيد</label>
+            <select id="account-type">
+              <option value="spending">متاح للصرف</option>
+              <option value="savings">ادخار معزول</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="account-initial">الرصيد الافتتاحي (د.م)</label>
+            <input type="text" id="account-initial" inputmode="decimal" placeholder="0.00">
+          </div>
+        </div>
+        <div class="field">
+          <label for="account-note">ملاحظة (اختيارية)</label>
+          <input type="text" id="account-note" maxlength="300" placeholder="وصف مختصر للحساب">
+        </div>
+        <div id="account-error" class="form-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">حفظ الحساب</button>
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-account">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========== نافذة إضافة / تعديل تصنيف ========== -->
+  <div id="modal-category" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-category-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h3 id="modal-category-title">إضافة تصنيف</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-category" aria-label="إغلاق">×</button>
+      </div>
+      <form id="form-category" class="stack-form">
+        <input type="hidden" id="category-id">
+        <div class="field">
+          <label for="category-name">اسم التصنيف</label>
+          <input type="text" id="category-name" maxlength="100" required placeholder="مثال: مواصلات">
+        </div>
+        <div class="field">
+          <label for="category-group">المجموعة</label>
+          <select id="category-group">
+            <option value="income">مداخيل</option>
+            <option value="essential">أساسيات ثابتة</option>
+            <option value="silent_drain">نزيف صامت</option>
+            <option value="investment">استثمار وتعلم</option>
+          </select>
+        </div>
+        <div id="category-error" class="form-error hidden" role="alert"></div>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">حفظ التصنيف</button>
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-category">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========== نافذة تأكيد الحذف ========== -->
+  <div id="modal-confirm" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h3 id="modal-confirm-title">تأكيد الحذف</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-confirm" aria-label="إغلاق">×</button>
+      </div>
+      <p id="confirm-message" class="confirm-text">هل أنت متأكد من الحذف؟</p>
+      <div class="modal-actions">
+        <button type="button" id="btn-confirm-ok" class="btn btn-danger">نعم، احذف</button>
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-confirm">تراجع</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- إشعار منبثق -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
