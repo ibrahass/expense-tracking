@@ -1,41 +1,35 @@
-/* =====================================================================
-   منطق الواجهة المحلية لتتبع الدخل والمصاريف اليومية (Vanilla JS فقط)
-   ملاحظة أمنية: لا يتم استخدام innerHTML إطلاقًا مع بيانات المستخدم لمنع XSS.
-   ===================================================================== */
-
 "use strict";
 
 const GROUP_LABELS = {
   income: "مداخيل",
-  essential: "أساسيات ثابتة",
-  silent_drain: "نزيف صامت",
-  investment: "استثمار وتعلم",
+  expense: "مصاريف",
 };
 
-const GROUP_COLORS = {
-  essential: "#0f766e",
-  silent_drain: "#d97706",
-  investment: "#4f46e5",
-};
+const CHART_PALETTE = [
+  "#0f766e", "#d97706", "#4f46e5", "#0369a1", "#15803d",
+  "#dc2626", "#7c3aed", "#0891b2", "#be185d", "#65a30d",
+];
 
-const GROUP_COLORS_DARK = {
-  essential: "#2dd4bf",
-  silent_drain: "#f59e0b",
-  investment: "#a5b4fc",
-};
+const CHART_PALETTE_DARK = [
+  "#2dd4bf", "#f59e0b", "#a5b4fc", "#38bdf8", "#4ade80",
+  "#f87171", "#c084fc", "#22d3ee", "#f472b6", "#a3e635",
+];
 
 const state = {
   activeTab: "dashboard",
   chartPeriod: "month",
+  activeCurrency: "",
+  usedCurrencies: [],
+  currencies: [],
+  currencyMap: {},
   todayDate: "",
   theme: "light",
   accounts: [],
-  accountTotals: { available_spending: 0, isolated_savings: 0, total_net: 0 },
   categories: [],
-  settings: { weekly_budget: 700, weekly_budget_str: "700.00", currency_label: "د.م", daily_pace: 100 },
+  settings: { weekly_budget: 0, weekly_budget_str: "0", default_currency: "MAD" },
   dashboard: null,
   transactions: [],
-  txSummary: { count: 0, income: 0, expense: 0, transfer: 0 },
+  txSummary: { count: 0, by_currency: [] },
   backups: [],
   txModalType: "expense",
   confirmCallback: null,
@@ -44,8 +38,6 @@ const state = {
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-
-/* ========== أدوات مساعدة آمنة ========== */
 
 function $(id) {
   return document.getElementById(id);
@@ -74,13 +66,39 @@ function makeSvg(tag, attrs) {
   return el;
 }
 
-function formatNumber(value) {
-  const num = Number(value) || 0;
-  return num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function getCurrencyInfo(code) {
+  const key = String(code || state.settings.default_currency || "").trim().toUpperCase();
+  return state.currencyMap[key] || { code: key || "MAD", symbol: key || "MAD", decimals: 2, name_ar: key, name_en: key };
 }
 
-function formatMoney(value) {
-  return `${formatNumber(value)} د.م`;
+function resolveCurrencyCode(rawInput) {
+  const text = String(rawInput || "").trim();
+  if (!text) return "";
+  const upper = text.toUpperCase();
+  if (state.currencyMap[upper]) return upper;
+  const firstToken = upper.split(" ")[0].split("-")[0].trim();
+  if (firstToken.length === 3 && state.currencyMap[firstToken]) return firstToken;
+  const lower = text.toLowerCase();
+  for (const c of state.currencies) {
+    if (c.name_ar.toLowerCase() === lower || c.name_en.toLowerCase() === lower) {
+      return c.code;
+    }
+  }
+  return upper;
+}
+
+function formatNumber(value, currencyCode) {
+  const info = getCurrencyInfo(currencyCode);
+  const num = Number(value) || 0;
+  return num.toLocaleString("en-US", {
+    minimumFractionDigits: info.decimals,
+    maximumFractionDigits: info.decimals,
+  });
+}
+
+function formatMoney(value, currencyCode) {
+  const info = getCurrencyInfo(currencyCode);
+  return `${formatNumber(value, info.code)} ${info.symbol}`;
 }
 
 function localTodayISO() {
@@ -89,6 +107,24 @@ function localTodayISO() {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+function getLastUsedCurrency() {
+  try {
+    const saved = localStorage.getItem("daily_expenses_last_currency");
+    if (saved && state.currencyMap[saved]) return saved;
+  } catch {
+  }
+  return state.settings.default_currency || "MAD";
+}
+
+function saveLastUsedCurrency(code) {
+  try {
+    if (code && state.currencyMap[code]) {
+      localStorage.setItem("daily_expenses_last_currency", code);
+    }
+  } catch {
+  }
 }
 
 function showToast(message, isError = false) {
@@ -113,8 +149,8 @@ function setFormError(elId, message) {
   }
 }
 
-function activeGroupColors() {
-  return state.theme === "dark" ? GROUP_COLORS_DARK : GROUP_COLORS;
+function activePalette() {
+  return state.theme === "dark" ? CHART_PALETTE_DARK : CHART_PALETTE;
 }
 
 async function apiRequest(url, options = {}) {
@@ -147,7 +183,6 @@ function applyTheme(theme) {
   try {
     localStorage.setItem("daily_expenses_theme", valid);
   } catch {
-    // تجاهل إن لم يسمح المتصفح بالتخزين المحلي
   }
   document.querySelectorAll("[data-set-theme]").forEach((btn) => {
     btn.classList.toggle("btn-primary", btn.dataset.setTheme === valid);
@@ -155,7 +190,7 @@ function applyTheme(theme) {
   });
   if (state.dashboard) {
     renderDonutChart(state.dashboard.charts);
-    renderDailyBarChart(state.dashboard.charts.daily_14, state.dashboard.settings.daily_pace);
+    renderDailyBarChart(state.dashboard.charts.daily_14, state.dashboard.active_currency);
   }
 }
 
@@ -168,8 +203,6 @@ async function toggleTheme(targetTheme) {
     showToast(err.message, true);
   }
 }
-
-/* ========== التنقل بين التبويبات ========== */
 
 function switchTab(tabName) {
   state.activeTab = tabName;
@@ -188,8 +221,6 @@ function switchTab(tabName) {
   }
 }
 
-/* ========== النوافذ المنبثقة (Modals) ========== */
-
 function openModal(id) {
   $(id).classList.remove("hidden");
 }
@@ -205,19 +236,64 @@ function askConfirm(title, message, onConfirm) {
   openModal("modal-confirm");
 }
 
-/* ========== تحميل البيانات من الخادم ========== */
+function populateCurrenciesDatalist() {
+  const dl = $("currencies-datalist");
+  clearEl(dl);
+  state.currencies.forEach((c) => {
+    const opt = document.createElement("option");
+    opt.value = c.code;
+    opt.label = `${c.code} — ${c.name_ar} (${c.name_en})`;
+    dl.appendChild(opt);
+  });
+}
+
+function populateAccountsDatalist() {
+  const dl = $("accounts-datalist");
+  clearEl(dl);
+  state.accounts.forEach((acc) => {
+    const opt = document.createElement("option");
+    opt.value = acc.name;
+    dl.appendChild(opt);
+  });
+}
+
+function populateCategoriesDatalist(txType) {
+  const dl = $("categories-datalist");
+  clearEl(dl);
+  const target = txType === "income" ? "income" : "expense";
+  state.categories
+    .filter((c) => c.group_type === target)
+    .forEach((cat) => {
+      const opt = document.createElement("option");
+      opt.value = cat.name;
+      dl.appendChild(opt);
+    });
+}
 
 async function loadAllData() {
-  const [dash, catData, backupData] = await Promise.all([
-    apiRequest(`/api/dashboard?chart_period=${encodeURIComponent(state.chartPeriod)}`),
+  const curParam = state.activeCurrency ? `&currency=${encodeURIComponent(state.activeCurrency)}` : "";
+  const [currenciesRes, dash, catData, backupData] = await Promise.all([
+    apiRequest("/currencies.json"),
+    apiRequest(`/api/dashboard?chart_period=${encodeURIComponent(state.chartPeriod)}${curParam}`),
     apiRequest("/api/categories"),
     apiRequest("/api/backups"),
   ]);
+
+  if (Array.isArray(currenciesRes)) {
+    state.currencies = currenciesRes;
+    state.currencyMap = {};
+    currenciesRes.forEach((c) => {
+      state.currencyMap[c.code] = c;
+    });
+    populateCurrenciesDatalist();
+  }
+
   state.dashboard = dash;
+  state.activeCurrency = dash.active_currency;
+  state.usedCurrencies = dash.used_currencies || [];
   state.todayDate = dash.today_date || localTodayISO();
   state.settings = dash.settings;
   state.accounts = dash.accounts;
-  state.accountTotals = dash.account_totals;
   state.categories = catData.categories;
   state.backups = backupData.backups;
 
@@ -225,26 +301,32 @@ async function loadAllData() {
     applyTheme(dash.settings.theme);
   }
 
-  renderDashboard();
+  populateAccountsDatalist();
   populateFilterAccountSelect();
+  populateFilterCurrencySelect();
+  renderDashboard();
   renderManageSection();
   renderSettingsSection();
   renderBackupsList();
 }
 
 async function refreshAfterMutation() {
+  const curParam = state.activeCurrency ? `&currency=${encodeURIComponent(state.activeCurrency)}` : "";
   const [dash, catData] = await Promise.all([
-    apiRequest(`/api/dashboard?chart_period=${encodeURIComponent(state.chartPeriod)}`),
+    apiRequest(`/api/dashboard?chart_period=${encodeURIComponent(state.chartPeriod)}${curParam}`),
     apiRequest("/api/categories"),
   ]);
   state.dashboard = dash;
+  state.activeCurrency = dash.active_currency;
+  state.usedCurrencies = dash.used_currencies || [];
   state.settings = dash.settings;
   state.accounts = dash.accounts;
-  state.accountTotals = dash.account_totals;
   state.categories = catData.categories;
 
-  renderDashboard();
+  populateAccountsDatalist();
   populateFilterAccountSelect();
+  populateFilterCurrencySelect();
+  renderDashboard();
   renderManageSection();
   renderSettingsSection();
 
@@ -253,99 +335,87 @@ async function refreshAfterMutation() {
   }
 }
 
-/* ========== عرض لوحة الملخص ========== */
+function renderCurrencySwitcher() {
+  const bar = $("dash-currency-bar");
+  const pills = $("dash-currency-pills");
+  clearEl(pills);
+
+  if (state.usedCurrencies.length <= 1) {
+    bar.classList.add("hidden");
+    return;
+  }
+
+  bar.classList.remove("hidden");
+  state.usedCurrencies.forEach((code) => {
+    const btn = makeEl("button", `pill-btn${code === state.activeCurrency ? " is-active" : ""}`, code);
+    btn.type = "button";
+    btn.addEventListener("click", async () => {
+      state.activeCurrency = code;
+      await refreshAfterMutation();
+    });
+    pills.appendChild(btn);
+  });
+}
 
 function renderDashboard() {
   const d = state.dashboard;
   if (!d) return;
+  const cur = d.active_currency;
 
-  $("dashboard-date-label").textContent =
-    `تاريخ اليوم: ${d.today.date} · الأسبوع: ${d.week.start} إلى ${d.week.end}`;
+  renderCurrencySwitcher();
 
-  // بطاقة اليوم
-  $("kpi-today-count").textContent = `${d.today.tx_count} عملية`;
-  $("kpi-today-expense").textContent = formatMoney(d.today.expense);
-  $("kpi-today-income").textContent = formatMoney(d.today.income);
-  const todayNetEl = $("kpi-today-net");
-  todayNetEl.textContent = `${d.today.net >= 0 ? "+" : "-"}${formatNumber(Math.abs(d.today.net))} د.م`;
-  todayNetEl.className = `num ${d.today.net >= 0 ? "text-income" : "text-expense"}`;
+  // الصف الأول: 4 بطاقات KPI مدمجة (لعملة واحدة فقط بدون دمج)
+  const netLabel =
+    d.month.savings_rate_pct === null
+      ? "الصافي (الادخار: —)"
+      : `الصافي (الادخار: ${d.month.savings_rate_pct}%)`;
+  $("kpi-net-label").textContent = netLabel;
 
-  // بطاقة الأسبوع وسقف الميزانية
-  const weekBadge = $("kpi-week-badge");
-  weekBadge.textContent = d.week.status_label;
-  weekBadge.className = `badge badge-${d.week.status}`;
-  $("kpi-week-expense").textContent = formatMoney(d.week.expense);
-  $("kpi-week-budget-label").textContent = `من سقف ${formatMoney(d.week.budget)} (${d.week.progress_pct}%)`;
-
-  const fill = $("week-progress-fill");
-  const pctWidth = Math.min(100, Math.max(0, d.week.progress_pct));
-  fill.style.width = `${pctWidth}%`;
-  fill.className = `progress-fill is-${d.week.status}`;
-  $("week-progress-track").setAttribute("aria-valuenow", String(Math.round(pctWidth)));
-
-  const remEl = $("kpi-week-remaining");
-  if (d.week.remaining >= 0) {
-    remEl.textContent = `المتبقي: ${formatMoney(d.week.remaining)}`;
-    remEl.className = "";
-  } else {
-    remEl.textContent = `تجاوز بـ ${formatMoney(Math.abs(d.week.remaining))}`;
-    remEl.className = "text-danger";
-  }
-
-  // بطاقة الشهر
-  $("kpi-month-income").textContent = formatMoney(d.month.income);
-  $("kpi-month-expense").textContent = formatMoney(d.month.expense);
   const monthNetEl = $("kpi-month-net");
-  monthNetEl.textContent = `${d.month.net >= 0 ? "+" : "-"}${formatNumber(Math.abs(d.month.net))} د.م`;
-  monthNetEl.className = `num ${d.month.net >= 0 ? "text-income" : "text-expense"}`;
+  const sign = d.month.net >= 0 ? "+" : "-";
+  monthNetEl.textContent = `${sign}${formatMoney(Math.abs(d.month.net), cur)}`;
+  monthNetEl.className = `kpi-value num ${d.month.net >= 0 ? "text-income" : "text-expense"}`;
 
-  const srBadge = $("kpi-savings-rate");
-  if (d.month.savings_rate_pct === null) {
-    srBadge.textContent = "الادخار: —";
-    srBadge.className = "badge badge-neutral";
+  $("kpi-month-expense").textContent = formatMoney(d.month.expense, cur);
+  $("kpi-month-income").textContent = formatMoney(d.month.income, cur);
+  $("total-available").textContent = formatMoney(d.account_totals.available_spending, cur);
+
+  // الصف الثالث (يمين): الحسابات ذات الرصيد غير الصفري فقط
+  const accList = $("dashboard-accounts-grid");
+  clearEl(accList);
+  const nonZeroAccounts = d.accounts.filter((acc) =>
+    (acc.balances || []).some((b) => b.balance !== 0)
+  );
+  if (!nonZeroAccounts.length) {
+    accList.appendChild(makeEl("p", "muted small", "لا توجد أرصدة بعد."));
   } else {
-    srBadge.textContent = `الادخار: ${d.month.savings_rate_pct}%`;
-    srBadge.className = `badge ${d.month.savings_rate_pct >= 0 ? "badge-ok" : "badge-over"}`;
-  }
+    nonZeroAccounts.forEach((acc) => {
+      const nonZeroBals = (acc.balances || []).filter((b) => b.balance !== 0);
+      const btn = makeEl("button", "account-row-btn");
+      btn.type = "button";
+      btn.appendChild(makeEl("span", "account-row-name", acc.name));
 
-  // بطاقة النزيف الصامت
-  const sd = d.silent_drain;
-  $("kpi-silent-amount").textContent = formatMoney(sd.amount);
-  $("kpi-silent-pct").textContent = `${sd.pct_of_month_expenses}% من المصاريف`;
-  $("silent-progress-fill").style.width = `${Math.min(100, Math.max(0, sd.pct_of_month_expenses))}%`;
-  $("kpi-silent-hint").textContent = sd.top_category
-    ? `الأعلى هذا الشهر: ${sd.top_category.name} (${formatMoney(sd.top_category.amount)})`
-    : "ممتاز! لا توجد مصاريف نزيف صامت هذا الشهر";
+      const balWrap = makeEl("div", "multi-balance-cell");
+      nonZeroBals.forEach((b) => {
+        balWrap.appendChild(
+          makeEl(
+            "span",
+            `account-row-balance num${b.balance < 0 ? " text-danger" : ""}`,
+            formatMoney(b.balance, b.currency)
+          )
+        );
+      });
+      btn.appendChild(balWrap);
 
-  // إجمالي الحسابات
-  $("total-available").textContent = formatMoney(d.account_totals.available_spending);
-  $("total-savings").textContent = formatMoney(d.account_totals.isolated_savings);
-  $("total-net").textContent = formatMoney(d.account_totals.total_net);
-
-  // بطاقات الحسابات
-  const accGrid = $("dashboard-accounts-grid");
-  clearEl(accGrid);
-  d.accounts.forEach((acc) => {
-    const btn = makeEl("button", `account-tile${acc.account_type === "savings" ? " is-savings" : ""}`);
-    btn.type = "button";
-
-    const head = makeEl("div", "account-tile-head");
-    head.appendChild(makeEl("span", "account-tile-name", acc.name));
-    const badgeClass = acc.account_type === "savings" ? "badge-savings" : "badge-neutral";
-    head.appendChild(makeEl("span", `badge ${badgeClass}`, acc.account_type_label));
-
-    const bal = makeEl("div", `account-tile-balance num${acc.balance < 0 ? " text-danger" : ""}`, formatMoney(acc.balance));
-    btn.appendChild(head);
-    btn.appendChild(bal);
-
-    btn.addEventListener("click", () => {
-      $("filter-account").value = String(acc.id);
-      $("filter-period").value = "all";
-      toggleCustomDateFields();
-      switchTab("ledger");
+      btn.addEventListener("click", () => {
+        $("filter-account").value = String(acc.id);
+        $("filter-period").value = "all";
+        toggleCustomDateFields();
+        switchTab("ledger");
+      });
+      accList.appendChild(btn);
     });
-    accGrid.appendChild(btn);
-  });
+  }
 
   // أزرار فترة الرسم البياني
   document.querySelectorAll("[data-chart-period]").forEach((btn) => {
@@ -354,29 +424,26 @@ function renderDashboard() {
 
   // الرسوم البيانية
   renderDonutChart(d.charts);
-  renderCategoryBreakdown(d.charts);
-  renderDailyBarChart(d.charts.daily_14, d.settings.daily_pace);
-  $("daily-pace-label").textContent =
-    `الخط المتقطع يمثل المعدل اليومي للسقف (${formatMoney(d.settings.daily_pace)}/يوم)`;
+  renderDailyBarChart(d.charts.daily_14, cur);
 
-  // أحدث العمليات
+  // أحدث العمليات (كل عملية بعملتها الأصلية)
   renderRecentTransactions(d.recent_transactions);
 }
-
-/* ========== رسم المخطط الدائري المحلي (SVG Donut) ========== */
 
 function renderDonutChart(charts) {
   const svg = $("svg-donut");
   clearEl(svg);
-  $("donut-total").textContent = formatNumber(charts.total_expense);
+  const cur = charts.currency;
+  const info = getCurrencyInfo(cur);
+  $("donut-total").textContent = formatNumber(charts.total_expense, cur);
+  $("donut-currency").textContent = info.symbol;
 
   const cx = 110;
   const cy = 110;
   const r = 80;
   const circumference = 2 * Math.PI * r;
-  const colors = activeGroupColors();
+  const palette = activePalette();
 
-  // الحلقة الخلفية
   svg.appendChild(
     makeSvg("circle", {
       cx,
@@ -388,110 +455,74 @@ function renderDonutChart(charts) {
     })
   );
 
-  if (charts.total_expense > 0) {
+  const items = (charts.by_category || []).filter((item) => item.total > 0);
+
+  if (charts.total_expense > 0 && items.length > 0) {
     let offset = 0;
-    charts.by_group.forEach((group) => {
-      if (group.total <= 0) return;
-      const fraction = group.total / charts.total_expense;
+    items.forEach((item, idx) => {
+      const fraction = item.total / charts.total_expense;
       const segLen = fraction * circumference;
+      const color = palette[idx % palette.length];
       const seg = makeSvg("circle", {
         cx,
         cy,
         r,
         fill: "none",
-        stroke: colors[group.group_type] || "#0f766e",
+        stroke: color,
         "stroke-width": 26,
         "stroke-dasharray": `${Math.max(1, segLen - 1.5)} ${circumference}`,
         "stroke-dashoffset": String(-offset),
         transform: `rotate(-90 ${cx} ${cy})`,
       });
       const title = makeSvg("title");
-      title.textContent = `${group.group_label}: ${formatMoney(group.total)} (${group.pct}%)`;
+      title.textContent = `${item.name}: ${formatMoney(item.total, cur)} (${item.pct}%)`;
       seg.appendChild(title);
       svg.appendChild(seg);
       offset += segLen;
     });
   }
 
-  // مفتاح المجموعات
   const legend = $("group-legend");
   clearEl(legend);
-  charts.by_group.forEach((g) => {
-    const card = makeEl("div", "legend-card");
-    const left = makeEl("div", "legend-card-label");
-    left.appendChild(makeEl("i", `dot dot-${g.group_type}`));
-    left.appendChild(makeEl("span", "", g.group_label));
-
-    const right = makeEl("div", "legend-card-values");
-    right.appendChild(makeEl("strong", "num", formatMoney(g.total)));
-    right.appendChild(makeEl("span", "", `${g.pct}% · ${g.tx_count} عملية`));
-
-    card.appendChild(left);
-    card.appendChild(right);
-    legend.appendChild(card);
-  });
-}
-
-function renderCategoryBreakdown(charts) {
-  const container = $("category-breakdown-list");
-  clearEl(container);
-  if (!charts.by_category.length) {
-    container.appendChild(makeEl("p", "muted small", "لا توجد مصاريف مسجّلة في هذه الفترة بعد."));
-    return;
+  if (!items.length) {
+    legend.appendChild(makeEl("span", "muted small", "لا توجد مصاريف مسجّلة في هذه الفترة."));
+  } else {
+    items.forEach((item, idx) => {
+      const wrap = makeEl("span", "legend-inline-item");
+      const dot = makeEl("i", "dot");
+      dot.style.backgroundColor = palette[idx % palette.length];
+      wrap.appendChild(dot);
+      wrap.appendChild(
+        makeEl("span", "", `${item.name}: ${formatMoney(item.total, cur)} (${item.pct}% · ${item.tx_count} عملية)`)
+      );
+      legend.appendChild(wrap);
+    });
   }
-
-  charts.by_category.forEach((cat) => {
-    const row = makeEl("div", "cat-bar-row");
-    const meta = makeEl("div", "cat-bar-meta");
-
-    const nameBox = makeEl("div", "cat-bar-name");
-    nameBox.appendChild(makeEl("i", `dot dot-${cat.group_type}`));
-    nameBox.appendChild(makeEl("span", "", cat.name));
-    nameBox.appendChild(makeEl("span", "cell-cat-sub", `(${cat.group_label})`));
-
-    const valueBox = makeEl("span", "num", `${formatMoney(cat.total)} · ${cat.pct}%`);
-    meta.appendChild(nameBox);
-    meta.appendChild(valueBox);
-
-    const track = makeEl("div", "cat-bar-track");
-    const fill = makeEl("div", `cat-bar-fill is-${cat.group_type}`);
-    fill.style.width = `${Math.max(2, Math.min(100, cat.pct))}%`;
-    track.appendChild(fill);
-
-    row.appendChild(meta);
-    row.appendChild(track);
-    container.appendChild(row);
-  });
 }
 
-/* ========== رسم الأعمدة اليومية لآخر 14 يومًا (SVG Bar Chart) ========== */
-
-function renderDailyBarChart(days, dailyPace) {
+function renderDailyBarChart(days, currencyCode) {
   const svg = $("svg-daily-bars");
   const tooltip = $("bar-tooltip");
   clearEl(svg);
   tooltip.classList.add("hidden");
 
   const width = 560;
-  const height = 265;
+  const height = 235;
   const padLeft = 18;
   const padRight = 50;
-  const padTop = 20;
-  const padBottom = 42;
+  const padTop = 16;
+  const padBottom = 38;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
   const maxExpense = Math.max(0, ...days.map((d) => d.expense));
-  const rawMax = Math.max(maxExpense, dailyPace || 0, 50);
+  const rawMax = Math.max(maxExpense, 50);
   const niceMax = Math.ceil(rawMax / 50) * 50;
 
   const gridColor = state.theme === "dark" ? "#263340" : "#e3e8e4";
   const axisColor = state.theme === "dark" ? "#3b4c5d" : "#cbd5ce";
   const regularColor = state.theme === "dark" ? "#2dd4bf" : "#0f766e";
-  const silentColor = state.theme === "dark" ? "#f59e0b" : "#d97706";
-  const paceColor = state.theme === "dark" ? "#f87171" : "#dc2626";
 
-  // خطوط الشبكة الأفقية
   const steps = 4;
   for (let i = 0; i <= steps; i++) {
     const val = (niceMax / steps) * i;
@@ -517,36 +548,15 @@ function renderDailyBarChart(days, dailyPace) {
     svg.appendChild(lbl);
   }
 
-  // خط المعدل اليومي للسقف الأسبوعي
-  if (dailyPace > 0 && dailyPace <= niceMax) {
-    const py = padTop + plotH - (dailyPace / niceMax) * plotH;
-    svg.appendChild(
-      makeSvg("line", {
-        x1: padLeft,
-        y1: py,
-        x2: width - padRight,
-        y2: py,
-        stroke: paceColor,
-        "stroke-width": 1.4,
-        "stroke-dasharray": "5 4",
-        opacity: 0.78,
-      })
-    );
-  }
-
-  // الأعمدة الـ 14
   const slotW = plotW / days.length;
   const barW = Math.max(12, slotW - 10);
 
   function showTip(day) {
     clearEl(tooltip);
     tooltip.appendChild(makeEl("strong", "num", day.date));
-    tooltip.appendChild(makeEl("div", "text-expense", `المصاريف: ${formatMoney(day.expense)}`));
-    if (day.silent > 0) {
-      tooltip.appendChild(makeEl("div", "text-silent", `منها نزيف صامت: ${formatMoney(day.silent)}`));
-    }
+    tooltip.appendChild(makeEl("div", "text-expense", `المصاريف: ${formatMoney(day.expense, currencyCode)}`));
     if (day.income > 0) {
-      tooltip.appendChild(makeEl("div", "text-income", `المداخيل: ${formatMoney(day.income)}`));
+      tooltip.appendChild(makeEl("div", "text-income", `المداخيل: ${formatMoney(day.income, currencyCode)}`));
     }
     tooltip.classList.remove("hidden");
   }
@@ -556,7 +566,6 @@ function renderDailyBarChart(days, dailyPace) {
     const bx = gx + (slotW - barW) / 2;
     const g = makeSvg("g", { class: "bar-group", tabindex: "0" });
 
-    // مساحة تفاعل سهلة بالماوس ولوحة المفاتيح
     g.appendChild(
       makeSvg("rect", {
         class: "bar-hit",
@@ -569,36 +578,19 @@ function renderDailyBarChart(days, dailyPace) {
       })
     );
 
-    const regH = (day.regular_expense / niceMax) * plotH;
-    const silH = (day.silent / niceMax) * plotH;
-
-    if (regH > 0) {
+    const barH = (day.expense / niceMax) * plotH;
+    if (barH > 0) {
       g.appendChild(
         makeSvg("rect", {
           x: bx,
-          y: padTop + plotH - regH,
+          y: padTop + plotH - barH,
           width: barW,
-          height: regH,
-          rx: silH > 0 ? 0 : 4,
+          height: barH,
+          rx: 4,
           fill: regularColor,
         })
       );
-    }
-
-    if (silH > 0) {
-      g.appendChild(
-        makeSvg("rect", {
-          x: bx,
-          y: padTop + plotH - regH - silH,
-          width: barW,
-          height: silH,
-          rx: 4,
-          fill: silentColor,
-        })
-      );
-    }
-
-    if (day.expense === 0) {
+    } else {
       g.appendChild(
         makeSvg("rect", {
           x: bx,
@@ -612,7 +604,6 @@ function renderDailyBarChart(days, dailyPace) {
       );
     }
 
-    // عرض التاريخ بشكل مريح (كل يومين أو يوم اليوم)
     if (idx % 2 === 0 || day.is_today) {
       const label = makeSvg("text", {
         x: gx + slotW / 2,
@@ -632,24 +623,23 @@ function renderDailyBarChart(days, dailyPace) {
     svg.appendChild(g);
   });
 
-  // ملخص أسفل الرسم
   const total14 = days.reduce((s, d) => s + d.expense, 0);
   const avg14 = days.length ? total14 / days.length : 0;
   const maxDay = days.reduce((best, d) => (d.expense > best.expense ? d : best), days[0]);
   const footer = $("daily-chart-summary");
   clearEl(footer);
-  footer.appendChild(makeEl("span", "", `مجموع 14 يومًا: ${formatMoney(total14)}`));
-  footer.appendChild(makeEl("span", "", `المتوسط اليومي: ${formatMoney(avg14)}`));
+  footer.appendChild(makeEl("span", "", `مجموع 14 يومًا: ${formatMoney(total14, currencyCode)}`));
+  footer.appendChild(makeEl("span", "", `المتوسط اليومي: ${formatMoney(avg14, currencyCode)}`));
   footer.appendChild(
     makeEl(
       "span",
       "",
-      maxDay && maxDay.expense > 0 ? `أعلى يوم: ${maxDay.label} (${formatMoney(maxDay.expense)})` : "أعلى يوم: —"
+      maxDay && maxDay.expense > 0
+        ? `أعلى يوم: ${maxDay.label} (${formatMoney(maxDay.expense, currencyCode)})`
+        : "أعلى يوم: —"
     )
   );
 }
-
-/* ========== جداول العمليات ========== */
 
 function typeBadgeClass(txType) {
   if (txType === "income") return "badge-income";
@@ -657,18 +647,11 @@ function typeBadgeClass(txType) {
   return "badge-transfer";
 }
 
-function groupBadgeClass(groupType) {
-  if (groupType === "income") return "badge-income";
-  if (groupType === "essential") return "badge-essential";
-  if (groupType === "silent_drain") return "badge-silent";
-  if (groupType === "investment") return "badge-investment";
-  return "badge-transfer";
-}
-
 function formatSignedAmount(tx) {
-  if (tx.tx_type === "income") return `+${formatNumber(tx.amount)} د.م`;
-  if (tx.tx_type === "expense") return `-${formatNumber(tx.amount)} د.م`;
-  return `⇄ ${formatNumber(tx.amount)} د.م`;
+  const formatted = formatMoney(tx.amount, tx.currency);
+  if (tx.tx_type === "income") return `+${formatted}`;
+  if (tx.tx_type === "expense") return `-${formatted}`;
+  return `⇄ ${formatted}`;
 }
 
 function formatAccountCell(tx) {
@@ -704,23 +687,13 @@ function renderRecentTransactions(items) {
     tdType.appendChild(makeEl("span", `badge ${typeBadgeClass(tx.tx_type)}`, tx.tx_type_label));
     tr.appendChild(tdType);
 
-    const tdCat = makeEl("td");
-    const stack = makeEl("div", "cell-cat-stack");
-    stack.appendChild(makeEl("span", "", tx.category_name));
-    if (tx.tx_type !== "transfer") {
-      stack.appendChild(makeEl("span", "cell-cat-sub", tx.group_label));
-    }
-    tdCat.appendChild(stack);
-    tr.appendChild(tdCat);
-
+    tr.appendChild(makeEl("td", "", tx.category_name));
     tr.appendChild(makeEl("td", "", formatAccountCell(tx)));
     tr.appendChild(makeEl("td", "cell-note", tx.note || "—"));
     tr.appendChild(makeEl("td", `cell-amount num ${amountColorClass(tx.tx_type)}`, formatSignedAmount(tx)));
     tbody.appendChild(tr);
   });
 }
-
-/* ========== السجل الكامل والفلاتر ========== */
 
 function populateFilterAccountSelect() {
   const sel = $("filter-account");
@@ -729,6 +702,19 @@ function populateFilterAccountSelect() {
   sel.appendChild(new Option("كل الحسابات", ""));
   state.accounts.forEach((acc) => {
     sel.appendChild(new Option(acc.name, String(acc.id)));
+  });
+  if (current && Array.from(sel.options).some((o) => o.value === current)) {
+    sel.value = current;
+  }
+}
+
+function populateFilterCurrencySelect() {
+  const sel = $("filter-currency");
+  const current = sel.value;
+  clearEl(sel);
+  sel.appendChild(new Option("كل العملات", ""));
+  state.usedCurrencies.forEach((code) => {
+    sel.appendChild(new Option(code, code));
   });
   if (current && Array.from(sel.options).some((o) => o.value === current)) {
     sel.value = current;
@@ -754,6 +740,8 @@ function buildFilterQueryString() {
   if (accId) params.set("account_id", accId);
   const grp = $("filter-group").value;
   if (grp) params.set("group_type", grp);
+  const cur = $("filter-currency").value;
+  if (cur) params.set("currency", cur);
   const search = $("filter-search").value.trim();
   if (search) params.set("search", search);
   return params.toString();
@@ -772,11 +760,32 @@ async function loadTransactions() {
 }
 
 function renderLedgerTable() {
-  const s = state.txSummary;
-  $("ledger-count").textContent = String(s.count);
-  $("ledger-sum-income").textContent = formatMoney(s.income);
-  $("ledger-sum-expense").textContent = formatMoney(s.expense);
-  $("ledger-sum-transfer").textContent = formatMoney(s.transfer);
+  const stats = $("ledger-summary-stats");
+  clearEl(stats);
+
+  const cntSpan = makeEl("span", "", "النتائج: ");
+  cntSpan.appendChild(makeEl("strong", "num", String(state.txSummary.count)));
+  stats.appendChild(cntSpan);
+
+  // عرض مجاميع كل عملة منفصلة بدون أي دمج
+  (state.txSummary.by_currency || []).forEach((row) => {
+    const c = row.currency;
+    if (row.income > 0) {
+      const sp = makeEl("span", "", `الدخل (${c}): `);
+      sp.appendChild(makeEl("strong", "num text-income", formatMoney(row.income, c)));
+      stats.appendChild(sp);
+    }
+    if (row.expense > 0) {
+      const sp = makeEl("span", "", `المصاريف (${c}): `);
+      sp.appendChild(makeEl("strong", "num text-expense", formatMoney(row.expense, c)));
+      stats.appendChild(sp);
+    }
+    if (row.transfer > 0) {
+      const sp = makeEl("span", "", `تحويلات (${c}): `);
+      sp.appendChild(makeEl("strong", "num text-transfer", formatMoney(row.transfer, c)));
+      stats.appendChild(sp);
+    }
+  });
 
   const tbody = $("ledger-tbody");
   clearEl(tbody);
@@ -784,7 +793,7 @@ function renderLedgerTable() {
   if (!state.transactions.length) {
     const tr = makeEl("tr");
     const td = makeEl("td", "empty-row", "لا توجد عمليات مطابقة للبحث أو الفلاتر الحالية.");
-    td.colSpan = 7;
+    td.colSpan = 8;
     tr.appendChild(td);
     tbody.appendChild(tr);
     return;
@@ -798,16 +807,9 @@ function renderLedgerTable() {
     tdType.appendChild(makeEl("span", `badge ${typeBadgeClass(tx.tx_type)}`, tx.tx_type_label));
     tr.appendChild(tdType);
 
-    const tdCat = makeEl("td");
-    const stack = makeEl("div", "cell-cat-stack");
-    stack.appendChild(makeEl("span", "", tx.category_name));
-    if (tx.tx_type !== "transfer") {
-      stack.appendChild(makeEl("span", `badge ${groupBadgeClass(tx.group_type)}`, tx.group_label));
-    }
-    tdCat.appendChild(stack);
-    tr.appendChild(tdCat);
-
+    tr.appendChild(makeEl("td", "", tx.category_name));
     tr.appendChild(makeEl("td", "", formatAccountCell(tx)));
+    tr.appendChild(makeEl("td", "num", tx.currency));
     tr.appendChild(makeEl("td", "cell-note", tx.note || "—"));
     tr.appendChild(makeEl("td", `cell-amount num ${amountColorClass(tx.tx_type)}`, formatSignedAmount(tx)));
 
@@ -822,7 +824,7 @@ function renderLedgerTable() {
     btnDel.addEventListener("click", () => {
       askConfirm(
         "تأكيد حذف العملية",
-        `هل تريد حذف عملية «${tx.category_name}» بقيمة ${formatMoney(tx.amount)} بتاريخ ${tx.tx_date}؟`,
+        `هل تريد حذف عملية «${tx.category_name}» بقيمة ${formatMoney(tx.amount, tx.currency)} بتاريخ ${tx.tx_date}؟`,
         async () => {
           try {
             await apiRequest(`/api/transactions/${tx.id}`, { method: "DELETE" });
@@ -843,56 +845,7 @@ function renderLedgerTable() {
   });
 }
 
-/* ========== نافذة إضافة / تعديل عملية ========== */
-
-function populateTxAccountSelects(selectedFrom, selectedTo) {
-  const fromSel = $("tx-account");
-  const toSel = $("tx-to-account");
-  clearEl(fromSel);
-  clearEl(toSel);
-
-  state.accounts.forEach((acc) => {
-    fromSel.appendChild(new Option(acc.name, String(acc.id)));
-    toSel.appendChild(new Option(acc.name, String(acc.id)));
-  });
-
-  if (selectedFrom) {
-    fromSel.value = String(selectedFrom);
-  }
-  if (selectedTo) {
-    toSel.value = String(selectedTo);
-  } else if (state.accounts.length > 1) {
-    const firstDiff = state.accounts.find((a) => String(a.id) !== fromSel.value);
-    if (firstDiff) toSel.value = String(firstDiff.id);
-  }
-}
-
-function populateTxCategorySelect(txType, selectedCatId) {
-  const catSel = $("tx-category");
-  clearEl(catSel);
-  if (txType === "transfer") return;
-
-  if (txType === "income") {
-    state.categories
-      .filter((c) => c.group_type === "income")
-      .forEach((c) => catSel.appendChild(new Option(c.name, String(c.id))));
-  } else {
-    ["essential", "silent_drain", "investment"].forEach((grp) => {
-      const items = state.categories.filter((c) => c.group_type === grp);
-      if (!items.length) return;
-      const optgroup = document.createElement("optgroup");
-      optgroup.label = GROUP_LABELS[grp];
-      items.forEach((c) => optgroup.appendChild(new Option(c.name, String(c.id))));
-      catSel.appendChild(optgroup);
-    });
-  }
-
-  if (selectedCatId && Array.from(catSel.options).some((o) => o.value === String(selectedCatId))) {
-    catSel.value = String(selectedCatId);
-  }
-}
-
-function setTxModalType(txType, keepCatId) {
+function setTxModalType(txType) {
   state.txModalType = txType;
   document.querySelectorAll(".type-btn").forEach((btn) => {
     btn.classList.toggle("is-active", btn.dataset.txType === txType);
@@ -907,39 +860,38 @@ function setTxModalType(txType, keepCatId) {
   $("tx-category").required = !isTransfer;
 
   if (!isTransfer) {
-    populateTxCategorySelect(txType, keepCatId);
-  } else if ($("tx-to-account").value === $("tx-account").value) {
-    const alt = state.accounts.find((a) => String(a.id) !== $("tx-account").value);
-    if (alt) $("tx-to-account").value = String(alt.id);
+    populateCategoriesDatalist(txType);
   }
 }
 
 function openTxModal(existingTx = null) {
-  if (!state.accounts.length) {
-    showToast("أضف حسابًا واحدًا على الأقل قبل تسجيل العمليات.", true);
-    switchTab("manage");
-    return;
-  }
   setFormError("tx-error", "");
+  populateAccountsDatalist();
 
   if (existingTx) {
     $("modal-tx-title").textContent = "تعديل العملية";
     $("btn-save-tx").textContent = "حفظ التعديلات";
     $("tx-id").value = String(existingTx.id);
     $("tx-amount").value = existingTx.amount_str;
+    $("tx-currency").value = existingTx.currency;
     $("tx-date").value = existingTx.tx_date;
+    $("tx-account").value = existingTx.account_name;
+    $("tx-to-account").value = existingTx.to_account_name || "";
+    $("tx-category").value = existingTx.tx_type === "transfer" ? "" : existingTx.category_name;
     $("tx-note").value = existingTx.note || "";
-    populateTxAccountSelects(existingTx.account_id, existingTx.to_account_id);
-    setTxModalType(existingTx.tx_type, existingTx.category_id);
+    setTxModalType(existingTx.tx_type);
   } else {
     $("modal-tx-title").textContent = "إضافة عملية جديدة";
     $("btn-save-tx").textContent = "حفظ العملية";
     $("tx-id").value = "";
     $("tx-amount").value = "";
+    $("tx-currency").value = getLastUsedCurrency();
     $("tx-date").value = state.todayDate || localTodayISO();
+    $("tx-account").value = "";
+    $("tx-to-account").value = "";
+    $("tx-category").value = "";
     $("tx-note").value = "";
-    populateTxAccountSelects(null, null);
-    setTxModalType("expense", null);
+    setTxModalType("expense");
   }
 
   openModal("modal-tx");
@@ -950,34 +902,52 @@ async function handleSaveTransaction(e) {
   e.preventDefault();
   setFormError("tx-error", "");
 
+  const curCode = resolveCurrencyCode($("tx-currency").value);
+  if (!curCode || !state.currencyMap[curCode]) {
+    setFormError("tx-error", "يرجى إدخال كود عملة صحيح من معيار ISO 4217 (مثل MAD أو USD أو EUR).");
+    return;
+  }
+
   const rawAmount = $("tx-amount").value.trim().replace(",", ".");
-  if (!rawAmount || !/^\d+(\.\d{1,2})?$/.test(rawAmount) || Number(rawAmount) <= 0) {
-    setFormError("tx-error", "يرجى إدخال مبلغ صحيح أكبر من صفر (بحد أقصى رقمين بعد الفاصلة).");
+  if (!rawAmount || !/^\d+(\.\d+)?$/.test(rawAmount) || Number(rawAmount) <= 0) {
+    setFormError("tx-error", "يرجى إدخال مبلغ صحيح أكبر من صفر.");
     return;
   }
 
   const txType = state.txModalType;
+  const accountName = $("tx-account").value.trim();
+  if (!accountName) {
+    setFormError("tx-error", "يرجى كتابة اسم الحساب.");
+    return;
+  }
+
   const payload = {
     tx_type: txType,
     amount: rawAmount,
+    currency: curCode,
     tx_date: $("tx-date").value,
-    account_id: Number($("tx-account").value),
+    account_name: accountName,
     note: $("tx-note").value.trim(),
   };
 
   if (txType === "transfer") {
-    const toId = Number($("tx-to-account").value);
-    if (!toId || toId === payload.account_id) {
-      setFormError("tx-error", "اختر حسابًا مختلفًا للتحويل إليه.");
+    const toName = $("tx-to-account").value.trim();
+    if (!toName) {
+      setFormError("tx-error", "يرجى كتابة اسم الحساب المحوّل إليه.");
       return;
     }
-    payload.to_account_id = toId;
+    if (toName.toLowerCase() === accountName.toLowerCase()) {
+      setFormError("tx-error", "لا يمكن التحويل من الحساب إلى نفس الحساب.");
+      return;
+    }
+    payload.to_account_name = toName;
   } else {
-    payload.category_id = Number($("tx-category").value);
-    if (!payload.category_id) {
-      setFormError("tx-error", "يرجى اختيار تصنيف مناسب.");
+    const catName = $("tx-category").value.trim();
+    if (!catName) {
+      setFormError("tx-error", "يرجى كتابة اسم التصنيف.");
       return;
     }
+    payload.category_name = catName;
   }
 
   const txId = $("tx-id").value;
@@ -989,6 +959,7 @@ async function handleSaveTransaction(e) {
       await apiRequest("/api/transactions", { method: "POST", body: payload });
       showToast("تمت إضافة العملية بنجاح.");
     }
+    saveLastUsedCurrency(curCode);
     closeModal("modal-tx");
     await refreshAfterMutation();
   } catch (err) {
@@ -996,15 +967,13 @@ async function handleSaveTransaction(e) {
   }
 }
 
-/* ========== إدارة الحسابات والتصنيفات ========== */
-
 function renderManageSection() {
-  // الحسابات
   const tbody = $("manage-accounts-tbody");
   clearEl(tbody);
+
   if (!state.accounts.length) {
     const tr = makeEl("tr");
-    const td = makeEl("td", "empty-row", "لا توجد حسابات مسجلة.");
+    const td = makeEl("td", "empty-row", "لا توجد حسابات بعد — ستُضاف تلقائيًا عند تسجيل أول عملية.");
     td.colSpan = 7;
     tr.appendChild(td);
     tbody.appendChild(tr);
@@ -1019,8 +988,24 @@ function renderManageSection() {
       );
       tr.appendChild(tdType);
 
-      tr.appendChild(makeEl("td", "num", formatMoney(acc.initial_balance)));
-      tr.appendChild(makeEl("td", `cell-amount num${acc.balance < 0 ? " text-danger" : ""}`, formatMoney(acc.balance)));
+      tr.appendChild(makeEl("td", "num", formatMoney(acc.initial_balance, acc.currency)));
+
+      // عرض رصيد كل عملة في سطر منفصل دون جمعهما
+      const tdBal = makeEl("td");
+      const balList = acc.balances || [];
+      if (!balList.length) {
+        tdBal.appendChild(makeEl("span", "num muted", formatMoney(0, acc.currency)));
+      } else {
+        const wrap = makeEl("div", "multi-balance-cell");
+        balList.forEach((b) => {
+          wrap.appendChild(
+            makeEl("span", `cell-amount num${b.balance < 0 ? " text-danger" : ""}`, formatMoney(b.balance, b.currency))
+          );
+        });
+        tdBal.appendChild(wrap);
+      }
+      tr.appendChild(tdBal);
+
       tr.appendChild(makeEl("td", "num", String(acc.tx_count)));
       tr.appendChild(makeEl("td", "cell-note", acc.note || "—"));
 
@@ -1056,13 +1041,21 @@ function renderManageSection() {
     });
   }
 
-  // التصنيفات
+  // التصنيفات المبسّطة: مداخيل ومصاريف فقط
   const catGrid = $("manage-categories-grid");
   clearEl(catGrid);
-  ["income", "essential", "silent_drain", "investment"].forEach((grp) => {
+
+  if (!state.categories.length) {
+    const emptyBox = makeEl("p", "muted small", "لا توجد تصنيفات بعد — ستُضاف تلقائيًا عند تسجيل أول عملية.");
+    catGrid.appendChild(emptyBox);
+    return;
+  }
+
+  ["income", "expense"].forEach((grp) => {
+    const items = state.categories.filter((c) => c.group_type === grp);
     const box = makeEl("div", "cat-group-box");
     const head = makeEl("div", "cat-group-head");
-    head.appendChild(makeEl("span", `badge ${groupBadgeClass(grp)}`, GROUP_LABELS[grp]));
+    head.appendChild(makeEl("span", `badge ${grp === "income" ? "badge-income" : "badge-expense"}`, GROUP_LABELS[grp]));
     const btnQuickAdd = makeEl("button", "link-btn", "+ إضافة");
     btnQuickAdd.type = "button";
     btnQuickAdd.addEventListener("click", () => openCategoryModal(null, grp));
@@ -1070,9 +1063,8 @@ function renderManageSection() {
     box.appendChild(head);
 
     const list = makeEl("div", "cat-list");
-    const items = state.categories.filter((c) => c.group_type === grp);
     if (!items.length) {
-      list.appendChild(makeEl("p", "muted small", "لا توجد تصنيفات في هذه المجموعة."));
+      list.appendChild(makeEl("p", "muted small", "لا توجد تصنيفات بعد."));
     } else {
       items.forEach((cat) => {
         const item = makeEl("div", "cat-item");
@@ -1091,7 +1083,7 @@ function renderManageSection() {
         btnDel.addEventListener("click", () => {
           askConfirm(
             "تأكيد حذف التصنيف",
-            `هل تريد حذف تصنيف «${cat.name}» من مجموعة «${cat.group_label}»؟`,
+            `هل تريد حذف تصنيف «${cat.name}» من «${cat.group_label}»؟`,
             async () => {
               try {
                 await apiRequest(`/api/categories/${cat.id}`, { method: "DELETE" });
@@ -1123,14 +1115,16 @@ function openAccountModal(acc = null) {
     $("account-id").value = String(acc.id);
     $("account-name").value = acc.name;
     $("account-type").value = acc.account_type;
-    $("account-initial").value = (acc.initial_balance_cents / 100).toFixed(2);
+    $("account-currency").value = acc.currency || state.settings.default_currency;
+    $("account-initial").value = acc.initial_balance_str || "0";
     $("account-note").value = acc.note || "";
   } else {
     $("modal-account-title").textContent = "إضافة حساب جديد";
     $("account-id").value = "";
     $("account-name").value = "";
     $("account-type").value = "spending";
-    $("account-initial").value = "0.00";
+    $("account-currency").value = state.settings.default_currency;
+    $("account-initial").value = "0";
     $("account-note").value = "";
   }
   openModal("modal-account");
@@ -1141,9 +1135,11 @@ async function handleSaveAccount(e) {
   e.preventDefault();
   setFormError("account-error", "");
   const id = $("account-id").value;
+  const curCode = resolveCurrencyCode($("account-currency").value || state.settings.default_currency);
   const payload = {
     name: $("account-name").value.trim(),
     account_type: $("account-type").value,
+    currency: curCode,
     initial_balance: $("account-initial").value.trim() || "0",
     note: $("account-note").value.trim(),
   };
@@ -1163,7 +1159,7 @@ async function handleSaveAccount(e) {
   }
 }
 
-function openCategoryModal(cat = null, defaultGroup = "essential") {
+function openCategoryModal(cat = null, defaultGroup = "expense") {
   setFormError("category-error", "");
   if (cat) {
     $("modal-category-title").textContent = "تعديل التصنيف";
@@ -1203,21 +1199,29 @@ async function handleSaveCategory(e) {
   }
 }
 
-/* ========== الإعدادات والنسخ الاحتياطي وتصدير CSV ========== */
-
 function renderSettingsSection() {
+  const defCur = state.settings.default_currency || "MAD";
+  $("input-default-currency").value = defCur;
   $("input-weekly-budget").value = state.settings.weekly_budget_str || String(state.settings.weekly_budget);
   const daily = (Number(state.settings.weekly_budget) || 0) / 7;
-  $("settings-daily-pace").textContent = `المعدل اليومي المقترح: ${formatMoney(daily)}`;
+  $("settings-daily-pace").textContent = `المعدل اليومي المقترح: ${formatMoney(daily, defCur)}`;
 }
 
 async function handleSaveSettings(e) {
   e.preventDefault();
   setFormError("settings-error", "");
-  const raw = $("input-weekly-budget").value.trim().replace(",", ".");
+  const curCode = resolveCurrencyCode($("input-default-currency").value);
+  if (!curCode || !state.currencyMap[curCode]) {
+    setFormError("settings-error", "كود العملة الافتراضية غير موجود ضمن معيار ISO 4217.");
+    return;
+  }
+  const rawBudget = $("input-weekly-budget").value.trim().replace(",", ".");
   try {
-    await apiRequest("/api/settings", { method: "PUT", body: { weekly_budget: raw } });
-    showToast("تم حفظ سقف المصروف الأسبوعي.");
+    await apiRequest("/api/settings", {
+      method: "PUT",
+      body: { default_currency: curCode, weekly_budget: rawBudget },
+    });
+    showToast("تم حفظ الإعدادات بنجاح.");
     await refreshAfterMutation();
   } catch (err) {
     setFormError("settings-error", err.message);
@@ -1274,43 +1278,31 @@ function downloadCsv(respectFilters) {
   showToast("بدأ تنزيل ملف CSV (متوافق مع العربية في Excel).");
 }
 
-/* ========== ربط الأحداث ========== */
-
 function bindEvents() {
-  // التبديل بين التبويبات
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // الوضع الليلي والنهاري
   $("btn-theme-toggle").addEventListener("click", () => toggleTheme());
   document.querySelectorAll("[data-set-theme]").forEach((btn) => {
     btn.addEventListener("click", () => toggleTheme(btn.dataset.setTheme));
   });
 
-  // أزرار فتح نافذة عملية جديدة
   $("btn-new-tx-global").addEventListener("click", () => openTxModal(null));
   $("btn-ledger-new-tx").addEventListener("click", () => openTxModal(null));
 
-  // اختصارات لوحة الملخص
-  $("btn-quick-budget").addEventListener("click", () => {
-    switchTab("settings");
-    setTimeout(() => $("input-weekly-budget").focus(), 40);
-  });
   $("btn-view-all-tx").addEventListener("click", () => switchTab("ledger"));
-  $("btn-dash-backup").addEventListener("click", triggerBackup);
   $("btn-ledger-backup").addEventListener("click", triggerBackup);
   $("btn-settings-backup").addEventListener("click", triggerBackup);
-  $("btn-dash-csv").addEventListener("click", () => downloadCsv(false));
   $("btn-ledger-csv").addEventListener("click", () => downloadCsv(true));
   $("btn-settings-csv").addEventListener("click", () => downloadCsv(false));
 
-  // أزرار فترة رسم توزيع المصاريف
   document.querySelectorAll("[data-chart-period]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       state.chartPeriod = btn.dataset.chartPeriod;
       try {
-        const dash = await apiRequest(`/api/dashboard?chart_period=${encodeURIComponent(state.chartPeriod)}`);
+        const curParam = state.activeCurrency ? `&currency=${encodeURIComponent(state.activeCurrency)}` : "";
+        const dash = await apiRequest(`/api/dashboard?chart_period=${encodeURIComponent(state.chartPeriod)}${curParam}`);
         state.dashboard = dash;
         renderDashboard();
       } catch (err) {
@@ -1319,53 +1311,44 @@ function bindEvents() {
     });
   });
 
-  // نموذج العمليات
   document.querySelectorAll(".type-btn").forEach((btn) => {
-    btn.addEventListener("click", () => setTxModalType(btn.dataset.txType, null));
-  });
-  $("tx-account").addEventListener("change", () => {
-    if (state.txModalType === "transfer" && $("tx-to-account").value === $("tx-account").value) {
-      const alt = state.accounts.find((a) => String(a.id) !== $("tx-account").value);
-      if (alt) $("tx-to-account").value = String(alt.id);
-    }
+    btn.addEventListener("click", () => setTxModalType(btn.dataset.txType));
   });
   $("form-tx").addEventListener("submit", handleSaveTransaction);
 
-  // الفلاتر في السجل
   $("filter-search").addEventListener("input", () => {
     if (state.searchTimer) clearTimeout(state.searchTimer);
     state.searchTimer = setTimeout(loadTransactions, 200);
   });
-  ["filter-period", "filter-type", "filter-account", "filter-group", "filter-date-from", "filter-date-to"].forEach(
-    (id) => {
-      $(id).addEventListener("change", () => {
-        if (id === "filter-period") toggleCustomDateFields();
-        loadTransactions();
-      });
-    }
-  );
+  [
+    "filter-period", "filter-type", "filter-account", "filter-group",
+    "filter-currency", "filter-date-from", "filter-date-to",
+  ].forEach((id) => {
+    $(id).addEventListener("change", () => {
+      if (id === "filter-period") toggleCustomDateFields();
+      loadTransactions();
+    });
+  });
   $("btn-reset-filters").addEventListener("click", () => {
     $("filter-search").value = "";
     $("filter-period").value = "all";
     $("filter-type").value = "";
     $("filter-account").value = "";
     $("filter-group").value = "";
+    $("filter-currency").value = "";
     $("filter-date-from").value = "";
     $("filter-date-to").value = "";
     toggleCustomDateFields();
     loadTransactions();
   });
 
-  // إدارة الحسابات والتصنيفات
   $("btn-add-account").addEventListener("click", () => openAccountModal(null));
   $("form-account").addEventListener("submit", handleSaveAccount);
-  $("btn-add-category").addEventListener("click", () => openCategoryModal(null, "essential"));
+  $("btn-add-category").addEventListener("click", () => openCategoryModal(null, "expense"));
   $("form-category").addEventListener("submit", handleSaveCategory);
 
-  // الإعدادات
   $("form-settings").addEventListener("submit", handleSaveSettings);
 
-  // تأكيد الحذف
   $("btn-confirm-ok").addEventListener("click", async () => {
     const fn = state.confirmCallback;
     state.confirmCallback = null;
@@ -1373,7 +1356,6 @@ function bindEvents() {
     if (typeof fn === "function") await fn();
   });
 
-  // إغلاق النوافذ المنبثقة
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
   });
@@ -1396,7 +1378,6 @@ async function init() {
       applyTheme(savedTheme);
     }
   } catch {
-    // تجاهل
   }
   bindEvents();
   try {

@@ -1,7 +1,3 @@
-/* =====================================================================
-   واجهة عربية هادئة (RTL) تدعم الوضع النهاري والليلي بدون أي خطوط خارجية
-   ===================================================================== */
-
 :root {
   --bg: #f4f6f4;
   --surface: #ffffff;
@@ -143,7 +139,6 @@ code {
 .text-savings { color: var(--savings); }
 .text-transfer { color: var(--transfer); }
 
-/* ========== الشريط العلوي ========== */
 .topbar {
   position: sticky;
   top: 0;
@@ -238,7 +233,6 @@ html[data-theme="dark"] .brand-icon {
   gap: 8px;
 }
 
-/* ========== الأزرار ========== */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -346,7 +340,6 @@ html[data-theme="dark"] .btn-primary {
   text-decoration: underline;
 }
 
-/* ========== الحاوية والأقسام ========== */
 .container {
   max-width: 1240px;
   margin: 0 auto;
@@ -407,7 +400,6 @@ html[data-theme="dark"] .btn-primary {
   margin-bottom: 10px;
 }
 
-/* ========== البطاقات الرئيسية (KPIs) ========== */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -481,7 +473,6 @@ html[data-theme="dark"] .btn-primary {
   border-top-color: var(--silent-border);
 }
 
-/* شريط التقدم للميزانية الأسبوعية */
 .progress-track {
   width: 100%;
   height: 10px;
@@ -508,7 +499,6 @@ html[data-theme="dark"] .btn-primary {
 .progress-fill.is-over { background-color: #dc2626; }
 .progress-fill.is-silent { background-color: var(--silent-bar); }
 
-/* ========== الشارات (Badges) ========== */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -528,7 +518,6 @@ html[data-theme="dark"] .btn-primary {
 .badge-savings { background: var(--savings-soft); color: var(--savings); }
 .badge-transfer { background: var(--transfer-soft); color: var(--transfer); }
 
-/* ========== الحسابات والأرصدة ========== */
 .accounts-section {
   display: flex;
   flex-direction: column;
@@ -635,7 +624,6 @@ html[data-theme="dark"] .btn-primary {
   font-variant-numeric: tabular-nums;
 }
 
-/* ========== الرسوم البيانية ========== */
 .charts-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -893,7 +881,6 @@ html[data-theme="dark"] .btn-primary {
   color: var(--text-muted);
 }
 
-/* ========== الجداول ========== */
 .table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -964,7 +951,6 @@ html[data-theme="dark"] .btn-primary {
   padding: 26px 12px !important;
 }
 
-/* ========== الفلاتر ========== */
 .filter-card {
   display: flex;
   flex-direction: column;
@@ -1006,7 +992,6 @@ html[data-theme="dark"] .btn-primary {
   color: var(--text-muted);
 }
 
-/* ========== الحقول والنماذج ========== */
 .field {
   display: flex;
   flex-direction: column;
@@ -1074,7 +1059,6 @@ html[data-theme="dark"] .btn-primary {
   gap: 10px;
 }
 
-/* ========== إدارة التصنيفات ========== */
 .categories-manage-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1123,7 +1107,6 @@ html[data-theme="dark"] .btn-primary {
   min-width: 0;
 }
 
-/* ========== الإعدادات والنسخ الاحتياطي ========== */
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1171,7 +1154,6 @@ html[data-theme="dark"] .btn-primary {
   word-break: break-all;
 }
 
-/* ========== النوافذ المنبثقة (Modals) ========== */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1274,7 +1256,6 @@ html[data-theme="dark"] .btn-primary {
   margin-bottom: 14px;
 }
 
-/* ========== الإشعارات ========== */
 .toast {
   position: fixed;
   bottom: 22px;
@@ -1300,12 +1281,128 @@ html[data-theme="dark"] .toast {
   color: #ffffff;
 }
 
-/* ========== الاستجابة للشاشات الأصغر ========== */
+.kpi-grid-compact {
+  gap: 12px;
+}
+
+.kpi-compact {
+  padding: 15px 18px;
+  gap: 6px;
+  justify-content: center;
+}
+
+.kpi-compact .kpi-value {
+  font-size: 1.45rem;
+}
+
+.donut-compact-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex: 1;
+}
+
+.group-legend-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 18px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.legend-inline-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.accounts-compact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.accounts-compact-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.accounts-compact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.account-row-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: right;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.account-row-btn:hover {
+  border-color: var(--primary);
+  background: var(--surface-hover);
+}
+
+.account-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-row-balance {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.dash-currency-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.multi-balance-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.recent-compact-card .card-head-row {
+  margin-bottom: 10px;
+}
+
 @media (max-width: 1060px) {
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .charts-grid,
+  .bottom-grid,
   .categories-manage-grid,
   .settings-grid {
     grid-template-columns: 1fr;
@@ -1316,7 +1413,9 @@ html[data-theme="dark"] .toast {
 }
 
 @media (max-width: 640px) {
-  .kpi-grid,
+  .kpi-grid-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .two-col,
   .filters-grid {
     grid-template-columns: 1fr;
