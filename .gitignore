@@ -17,4 +17,4 @@ config_local.py
 # ملفات بايثون المؤقتة
 __pycache__/
 *.pyc
-*.pyoout
+*.pyo
