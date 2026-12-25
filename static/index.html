@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl" data-theme="light">
+<html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -36,15 +36,6 @@
             <path d="M12 5v14M5 12h14"></path>
           </svg>
           <span>عملية جديدة</span>
-        </button>
-        <button type="button" id="btn-theme-toggle" class="btn btn-icon" title="تبديل الوضع الليلي والنهاري" aria-label="تبديل الوضع الليلي والنهاري">
-          <svg id="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-          </svg>
-          <svg id="icon-sun" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="4"></circle>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
-          </svg>
         </button>
       </div>
     </div>
@@ -299,29 +290,17 @@
       <div class="section-heading">
         <div>
           <h2>الإعدادات والنسخ الاحتياطي</h2>
-          <p class="muted">تحكّم في الميزانية الأسبوعية، المظهر، وحماية بياناتك المحلية</p>
+          <p class="muted">تحكّم في الإعدادات العامة وحماية بياناتك المحلية</p>
         </div>
       </div>
 
       <div class="settings-grid">
         <article class="card">
-          <h3>الميزانية الأسبوعية والمظهر</h3>
+          <h3>الإعدادات العامة</h3>
           <form id="form-settings" class="stack-form">
             <div class="field">
               <label for="input-default-currency">العملة الافتراضية عند إضافة عملية جديدة</label>
               <input type="text" id="input-default-currency" list="currencies-datalist" placeholder="ابحث بالكود أو الاسم مثل USD أو MAD..." autocomplete="off">
-            </div>
-            <div class="field">
-              <label for="input-weekly-budget">سقف المصروف الأسبوعي (بالعملة الافتراضية)</label>
-              <input type="text" id="input-weekly-budget" inputmode="decimal" placeholder="مثال: 700">
-              <small id="settings-daily-pace" class="muted"></small>
-            </div>
-            <div class="field">
-              <label>مظهر الواجهة</label>
-              <div class="theme-choice-row">
-                <button type="button" class="btn btn-secondary" data-set-theme="light">نهاري هادئ</button>
-                <button type="button" class="btn btn-secondary" data-set-theme="dark">ليلي مريح</button>
-              </div>
             </div>
             <div id="settings-error" class="form-error hidden" role="alert"></div>
             <div class="form-actions-inline">

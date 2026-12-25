@@ -1,44 +1,4 @@
 :root {
-  --bg: #f4f6f4;
-  --surface: #ffffff;
-  --surface-alt: #f8faf8;
-  --surface-hover: #f0f3f1;
-  --border: #dfe4e0;
-  --border-strong: #c7d0c9;
-  --text: #162026;
-  --text-muted: #5b6770;
-  --text-soft: #75828b;
-
-  --primary: #0f766e;
-  --primary-hover: #0d625b;
-  --primary-soft: rgba(15, 118, 110, 0.1);
-
-  --income: #15803d;
-  --income-soft: rgba(21, 128, 61, 0.1);
-  --expense: #c2410c;
-  --expense-soft: rgba(194, 65, 12, 0.1);
-  --danger: #dc2626;
-  --danger-soft: rgba(220, 38, 38, 0.1);
-  --warning: #d97706;
-  --warning-soft: rgba(217, 119, 6, 0.12);
-  --silent: #b45309;
-  --silent-bar: #d97706;
-  --silent-bg: #fffaf0;
-  --silent-border: #f3d7a4;
-  --savings: #1d4ed8;
-  --savings-soft: rgba(29, 78, 216, 0.1);
-  --investment: #4f46e5;
-  --investment-soft: rgba(79, 70, 229, 0.1);
-  --transfer: #0369a1;
-  --transfer-soft: rgba(3, 105, 161, 0.1);
-
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.08);
-  --radius: 14px;
-  --radius-sm: 10px;
-}
-
-html[data-theme="dark"] {
   --bg: #0e1419;
   --surface: #161f27;
   --surface-alt: #1b2630;
@@ -74,6 +34,8 @@ html[data-theme="dark"] {
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --radius: 14px;
+  --radius-sm: 10px;
 }
 
 *,
@@ -170,15 +132,11 @@ code {
   height: 40px;
   border-radius: 12px;
   background: var(--primary);
-  color: #ffffff;
+  color: #0b1615;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-}
-
-html[data-theme="dark"] .brand-icon {
-  color: #0b1615;
 }
 
 .brand-title {
@@ -255,10 +213,6 @@ html[data-theme="dark"] .brand-icon {
 
 .btn-primary {
   background: var(--primary);
-  color: #ffffff;
-}
-
-html[data-theme="dark"] .btn-primary {
   color: #0b1615;
 }
 
@@ -1113,7 +1067,6 @@ html[data-theme="dark"] .btn-primary {
   gap: 14px;
 }
 
-.theme-choice-row,
 .backup-actions {
   display: flex;
   gap: 10px;
@@ -1265,15 +1218,10 @@ html[data-theme="dark"] .btn-primary {
   border-radius: 12px;
   font-size: 0.9rem;
   font-weight: 600;
-  background: #162026;
-  color: #ffffff;
-  box-shadow: var(--shadow-md);
-  max-width: min(360px, calc(100vw - 44px));
-}
-
-html[data-theme="dark"] .toast {
   background: #e9eff4;
   color: #10171d;
+  box-shadow: var(--shadow-md);
+  max-width: min(360px, calc(100vw - 44px));
 }
 
 .toast.is-error {

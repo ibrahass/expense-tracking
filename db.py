@@ -62,9 +62,7 @@ ACCOUNT_TYPE_LABELS: dict[str, str] = {
 }
 
 DEFAULT_SETTINGS: dict[str, str] = {
-    "weekly_budget_cents": "70000",
     "default_currency": "MAD",
-    "theme": "light",
 }
 
 _AMOUNT_RE = re.compile(r"^\d+([.,]\d+)?$")
@@ -86,9 +84,11 @@ def _now_iso() -> str:
 
 def get_currency_info(code: str) -> dict[str, Any]:
     key = (code or "").strip().upper()
+    if not key:
+        return {"code": "", "name_ar": "", "name_en": "", "symbol": "", "decimals": 2}
     if key in CURRENCY_MAP:
         return CURRENCY_MAP[key]
-    return CURRENCY_MAP["MAD"]
+    return {"code": key, "name_ar": key, "name_en": key, "symbol": key, "decimals": 2}
 
 
 def currency_decimals(code: str) -> int:
@@ -460,17 +460,8 @@ def get_settings(db_path: Path = DB_PATH) -> dict[str, Any]:
     if default_currency not in CURRENCY_MAP:
         default_currency = "MAD"
 
-    weekly_budget_cents = int(raw.get("weekly_budget_cents", DEFAULT_SETTINGS["weekly_budget_cents"]))
-    theme = raw.get("theme", "light")
-    if theme not in ("light", "dark"):
-        theme = "light"
-
     return {
-        "weekly_budget_cents": weekly_budget_cents,
-        "weekly_budget": units_to_amount(weekly_budget_cents, default_currency),
-        "weekly_budget_str": units_to_str(weekly_budget_cents, default_currency),
         "default_currency": default_currency,
-        "theme": theme,
     }
 
 
@@ -478,23 +469,11 @@ def update_settings(payload: dict[str, Any], db_path: Path = DB_PATH) -> dict[st
     if not isinstance(payload, dict):
         raise AppError("بيانات الإعدادات غير صالحة.")
 
-    current = get_settings(db_path)
-    target_currency = current["default_currency"]
     updates: list[tuple[str, str]] = []
 
     if "default_currency" in payload:
         target_currency = validate_currency(payload["default_currency"], field_name="العملة الافتراضية")
         updates.append(("default_currency", target_currency))
-
-    if "weekly_budget" in payload:
-        units = parse_amount_units(payload["weekly_budget"], target_currency, allow_zero=False, field_name="سقف المصروف الأسبوعي")
-        updates.append(("weekly_budget_cents", str(units)))
-
-    if "theme" in payload:
-        theme = payload["theme"]
-        if theme not in ("light", "dark"):
-            raise AppError("وضع المظهر غير صالح.")
-        updates.append(("theme", theme))
 
     if not updates:
         raise AppError("لا توجد إعدادات للتحديث.")
@@ -1207,69 +1186,76 @@ def get_dashboard(
         default_currency = raw_settings.get("default_currency") or "MAD"
         if default_currency not in CURRENCY_MAP:
             default_currency = "MAD"
-        weekly_budget_cents = int(raw_settings.get("weekly_budget_cents", DEFAULT_SETTINGS["weekly_budget_cents"]))
-        theme = raw_settings.get("theme", "light")
-        if theme not in ("light", "dark"):
-            theme = "light"
 
         accounts, used_currencies = _calculate_accounts_with_conn(conn)
 
         if currency and currency.strip():
             active_currency = validate_currency(currency)
         elif used_currencies:
-            active_currency = used_currencies[0]
+            latest_cur_row = conn.execute(
+                "SELECT currency FROM transactions ORDER BY tx_date DESC, id DESC LIMIT 1"
+            ).fetchone()
+            if latest_cur_row and latest_cur_row["currency"]:
+                active_currency = str(latest_cur_row["currency"]).upper()
+            else:
+                active_currency = used_currencies[0]
         else:
-            active_currency = default_currency
+            active_currency = ""
 
         available_units = 0
         savings_units = 0
         for acc in accounts:
             for bal in acc["balances"]:
-                if bal["currency"] == active_currency:
+                if active_currency and bal["currency"] == active_currency:
                     if acc["account_type"] == "savings":
                         savings_units += int(bal["balance_cents"])
                     else:
                         available_units += int(bal["balance_cents"])
 
-        month_row = conn.execute(
-            """
-            SELECT
-                COALESCE(SUM(CASE WHEN t.tx_type = 'income' THEN t.amount_cents ELSE 0 END), 0) AS inc,
-                COALESCE(SUM(CASE WHEN t.tx_type = 'expense' THEN t.amount_cents ELSE 0 END), 0) AS exp
-            FROM transactions t
-            WHERE t.currency = ? AND t.tx_date BETWEEN ? AND ?
-            """,
-            (active_currency, month_start.isoformat(), month_end.isoformat()),
-        ).fetchone()
+        if active_currency:
+            month_row = conn.execute(
+                """
+                SELECT
+                    COALESCE(SUM(CASE WHEN t.tx_type = 'income' THEN t.amount_cents ELSE 0 END), 0) AS inc,
+                    COALESCE(SUM(CASE WHEN t.tx_type = 'expense' THEN t.amount_cents ELSE 0 END), 0) AS exp
+                FROM transactions t
+                WHERE t.currency = ? AND t.tx_date BETWEEN ? AND ?
+                """,
+                (active_currency, month_start.isoformat(), month_end.isoformat()),
+            ).fetchone()
 
-        cat_rows = conn.execute(
-            f"""
-            SELECT
-                c.name AS name,
-                COALESCE(SUM(t.amount_cents), 0) AS total_cents,
-                COUNT(*) AS tx_count
-            FROM transactions t
-            JOIN categories c ON c.id = t.category_id
-            WHERE t.tx_type = 'expense' AND t.currency = ? {chart_extra_where}
-            GROUP BY c.id, c.name
-            ORDER BY total_cents DESC, c.name ASC
-            """,
-            [active_currency, *chart_extra_params],
-        ).fetchall()
+            cat_rows = conn.execute(
+                f"""
+                SELECT
+                    c.name AS name,
+                    COALESCE(SUM(t.amount_cents), 0) AS total_cents,
+                    COUNT(*) AS tx_count
+                FROM transactions t
+                JOIN categories c ON c.id = t.category_id
+                WHERE t.tx_type = 'expense' AND t.currency = ? {chart_extra_where}
+                GROUP BY c.id, c.name
+                ORDER BY total_cents DESC, c.name ASC
+                """,
+                [active_currency, *chart_extra_params],
+            ).fetchall()
 
-        start_14 = today - datetime.timedelta(days=13)
-        daily_rows = conn.execute(
-            """
-            SELECT
-                t.tx_date AS tx_date,
-                COALESCE(SUM(CASE WHEN t.tx_type = 'expense' THEN t.amount_cents ELSE 0 END), 0) AS exp_cents,
-                COALESCE(SUM(CASE WHEN t.tx_type = 'income' THEN t.amount_cents ELSE 0 END), 0) AS inc_cents
-            FROM transactions t
-            WHERE t.currency = ? AND t.tx_date BETWEEN ? AND ?
-            GROUP BY t.tx_date
-            """,
-            (active_currency, start_14.isoformat(), today_str),
-        ).fetchall()
+            start_14 = today - datetime.timedelta(days=13)
+            daily_rows = conn.execute(
+                """
+                SELECT
+                    t.tx_date AS tx_date,
+                    COALESCE(SUM(CASE WHEN t.tx_type = 'expense' THEN t.amount_cents ELSE 0 END), 0) AS exp_cents,
+                    COALESCE(SUM(CASE WHEN t.tx_type = 'income' THEN t.amount_cents ELSE 0 END), 0) AS inc_cents
+                FROM transactions t
+                WHERE t.currency = ? AND t.tx_date BETWEEN ? AND ?
+                GROUP BY t.tx_date
+                """,
+                (active_currency, start_14.isoformat(), today_str),
+            ).fetchall()
+        else:
+            month_row = {"inc": 0, "exp": 0}
+            cat_rows = []
+            daily_rows = []
 
         recent_rows = conn.execute(_TX_SELECT_SQL + " ORDER BY t.tx_date DESC, t.id DESC LIMIT 6").fetchall()
 
@@ -1315,11 +1301,7 @@ def get_dashboard(
         "active_currency": active_currency,
         "used_currencies": used_currencies,
         "settings": {
-            "weekly_budget_cents": weekly_budget_cents,
-            "weekly_budget": units_to_amount(weekly_budget_cents, default_currency),
-            "weekly_budget_str": units_to_str(weekly_budget_cents, default_currency),
             "default_currency": default_currency,
-            "theme": theme,
         },
         "month": {
             "start": month_start.isoformat(),

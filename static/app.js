@@ -6,11 +6,6 @@ const GROUP_LABELS = {
 };
 
 const CHART_PALETTE = [
-  "#0f766e", "#d97706", "#4f46e5", "#0369a1", "#15803d",
-  "#dc2626", "#7c3aed", "#0891b2", "#be185d", "#65a30d",
-];
-
-const CHART_PALETTE_DARK = [
   "#2dd4bf", "#f59e0b", "#a5b4fc", "#38bdf8", "#4ade80",
   "#f87171", "#c084fc", "#22d3ee", "#f472b6", "#a3e635",
 ];
@@ -23,10 +18,9 @@ const state = {
   currencies: [],
   currencyMap: {},
   todayDate: "",
-  theme: "light",
   accounts: [],
   categories: [],
-  settings: { weekly_budget: 0, weekly_budget_str: "0", default_currency: "MAD" },
+  settings: { default_currency: "MAD" },
   dashboard: null,
   transactions: [],
   txSummary: { count: 0, by_currency: [] },
@@ -67,8 +61,11 @@ function makeSvg(tag, attrs) {
 }
 
 function getCurrencyInfo(code) {
-  const key = String(code || state.settings.default_currency || "").trim().toUpperCase();
-  return state.currencyMap[key] || { code: key || "MAD", symbol: key || "MAD", decimals: 2, name_ar: key, name_en: key };
+  const key = String(code || "").trim().toUpperCase();
+  if (!key) {
+    return { code: "", symbol: "", decimals: 2, name_ar: "", name_en: "" };
+  }
+  return state.currencyMap[key] || { code: key, symbol: key, decimals: 2, name_ar: key, name_en: key };
 }
 
 function resolveCurrencyCode(rawInput) {
@@ -98,7 +95,8 @@ function formatNumber(value, currencyCode) {
 
 function formatMoney(value, currencyCode) {
   const info = getCurrencyInfo(currencyCode);
-  return `${formatNumber(value, info.code)} ${info.symbol}`;
+  const formatted = formatNumber(value, info.code);
+  return info.symbol ? `${formatted} ${info.symbol}` : formatted;
 }
 
 function localTodayISO() {
@@ -115,7 +113,7 @@ function getLastUsedCurrency() {
     if (saved && state.currencyMap[saved]) return saved;
   } catch {
   }
-  return state.settings.default_currency || "MAD";
+  return state.settings.default_currency || "";
 }
 
 function saveLastUsedCurrency(code) {
@@ -150,7 +148,7 @@ function setFormError(elId, message) {
 }
 
 function activePalette() {
-  return state.theme === "dark" ? CHART_PALETTE_DARK : CHART_PALETTE;
+  return CHART_PALETTE;
 }
 
 async function apiRequest(url, options = {}) {
@@ -170,38 +168,6 @@ async function apiRequest(url, options = {}) {
     throw new Error((data && data.error) || `خطأ في الطلب (${response.status})`);
   }
   return data;
-}
-
-/* ========== إدارة المظهر (ليلي / نهاري) ========== */
-
-function applyTheme(theme) {
-  const valid = theme === "dark" ? "dark" : "light";
-  state.theme = valid;
-  document.documentElement.setAttribute("data-theme", valid);
-  $("icon-moon").classList.toggle("hidden", valid === "dark");
-  $("icon-sun").classList.toggle("hidden", valid !== "dark");
-  try {
-    localStorage.setItem("daily_expenses_theme", valid);
-  } catch {
-  }
-  document.querySelectorAll("[data-set-theme]").forEach((btn) => {
-    btn.classList.toggle("btn-primary", btn.dataset.setTheme === valid);
-    btn.classList.toggle("btn-secondary", btn.dataset.setTheme !== valid);
-  });
-  if (state.dashboard) {
-    renderDonutChart(state.dashboard.charts);
-    renderDailyBarChart(state.dashboard.charts.daily_14, state.dashboard.active_currency);
-  }
-}
-
-async function toggleTheme(targetTheme) {
-  const next = targetTheme || (state.theme === "dark" ? "light" : "dark");
-  applyTheme(next);
-  try {
-    await apiRequest("/api/settings", { method: "PUT", body: { theme: next } });
-  } catch (err) {
-    showToast(err.message, true);
-  }
 }
 
 function switchTab(tabName) {
@@ -296,10 +262,6 @@ async function loadAllData() {
   state.accounts = dash.accounts;
   state.categories = catData.categories;
   state.backups = backupData.backups;
-
-  if (dash.settings.theme) {
-    applyTheme(dash.settings.theme);
-  }
 
   populateAccountsDatalist();
   populateFilterAccountSelect();
@@ -450,7 +412,7 @@ function renderDonutChart(charts) {
       cy,
       r,
       fill: "none",
-      stroke: state.theme === "dark" ? "#263340" : "#e6ece7",
+      stroke: "#263340",
       "stroke-width": 26,
     })
   );
@@ -519,9 +481,9 @@ function renderDailyBarChart(days, currencyCode) {
   const rawMax = Math.max(maxExpense, 50);
   const niceMax = Math.ceil(rawMax / 50) * 50;
 
-  const gridColor = state.theme === "dark" ? "#263340" : "#e3e8e4";
-  const axisColor = state.theme === "dark" ? "#3b4c5d" : "#cbd5ce";
-  const regularColor = state.theme === "dark" ? "#2dd4bf" : "#0f766e";
+  const gridColor = "#263340";
+  const axisColor = "#3b4c5d";
+  const regularColor = "#2dd4bf";
 
   const steps = 4;
   for (let i = 0; i <= steps; i++) {
@@ -1200,11 +1162,8 @@ async function handleSaveCategory(e) {
 }
 
 function renderSettingsSection() {
-  const defCur = state.settings.default_currency || "MAD";
+  const defCur = state.settings.default_currency || "";
   $("input-default-currency").value = defCur;
-  $("input-weekly-budget").value = state.settings.weekly_budget_str || String(state.settings.weekly_budget);
-  const daily = (Number(state.settings.weekly_budget) || 0) / 7;
-  $("settings-daily-pace").textContent = `المعدل اليومي المقترح: ${formatMoney(daily, defCur)}`;
 }
 
 async function handleSaveSettings(e) {
@@ -1215,11 +1174,10 @@ async function handleSaveSettings(e) {
     setFormError("settings-error", "كود العملة الافتراضية غير موجود ضمن معيار ISO 4217.");
     return;
   }
-  const rawBudget = $("input-weekly-budget").value.trim().replace(",", ".");
   try {
     await apiRequest("/api/settings", {
       method: "PUT",
-      body: { default_currency: curCode, weekly_budget: rawBudget },
+      body: { default_currency: curCode },
     });
     showToast("تم حفظ الإعدادات بنجاح.");
     await refreshAfterMutation();
@@ -1281,11 +1239,6 @@ function downloadCsv(respectFilters) {
 function bindEvents() {
   document.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
-  });
-
-  $("btn-theme-toggle").addEventListener("click", () => toggleTheme());
-  document.querySelectorAll("[data-set-theme]").forEach((btn) => {
-    btn.addEventListener("click", () => toggleTheme(btn.dataset.setTheme));
   });
 
   $("btn-new-tx-global").addEventListener("click", () => openTxModal(null));
@@ -1372,13 +1325,6 @@ function bindEvents() {
 }
 
 async function init() {
-  try {
-    const savedTheme = localStorage.getItem("daily_expenses_theme");
-    if (savedTheme === "dark" || savedTheme === "light") {
-      applyTheme(savedTheme);
-    }
-  } catch {
-  }
   bindEvents();
   try {
     await loadAllData();
